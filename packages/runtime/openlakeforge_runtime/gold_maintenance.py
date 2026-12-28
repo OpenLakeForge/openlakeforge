@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
+
+from openlakeforge_core.maintenance import MAINTENANCE_MINIMUMS
 
 from openlakeforge_runtime.dbt.render_profiles import product_names
 from openlakeforge_runtime.polaris_token import mint_token
@@ -11,26 +13,16 @@ MAINTENANCE_ENGINE_ENV = "OPENLAKEFORGE_MAINTENANCE_ENGINE"
 # Sent by the e2e's isolation probe: a bearer token Polaris never issued.
 INVALID_TOKEN = "zz-olf-e2e-invalid-token"
 
-# Trino refuses `expire_snapshots` / `remove_orphan_files` below
-# `iceberg.expire-snapshots.min-retention` / `iceberg.remove-orphan-files.min-retention`,
-# both 7d by default. infra/terraform/modules/query/trino sets neither, so 7d is what a
-# stage enforces; checking it here fails the run before any table is touched, with the
-# reason, instead of once per table from the server.
-MIN_RETENTION_DAYS = 7
-# Floe's own floor. Its retry guard reads the snapshots this recent to tell whether a dead run committed its inputs.
-MIN_RETAINED_SNAPSHOTS = 10
-
 
 class RetentionBelowMinimum(ValueError):
     pass
 
 
-def check_retention(older_than_days: int, retain_last: int, orphan_delay_days: int) -> None:
-    if retain_last < MIN_RETAINED_SNAPSHOTS:
-        raise RetentionBelowMinimum(f"retain_last={retain_last} is below the minimum of {MIN_RETAINED_SNAPSHOTS}")
-    for name, days in (("older_than_days", older_than_days), ("orphan_delay_days", orphan_delay_days)):
-        if days < MIN_RETENTION_DAYS:
-            raise RetentionBelowMinimum(f"{name}={days} is below the minimum retention of {MIN_RETENTION_DAYS} days")
+def check_retention(settings: Mapping[str, int]) -> None:
+    """Fails the run before any table is touched, with the reason, instead of once per table from the engine."""
+    for name, minimum in MAINTENANCE_MINIMUMS.items():
+        if settings[name] < minimum:
+            raise RetentionBelowMinimum(f"{name}={settings[name]} is below the minimum of {minimum}")
 
 
 def connect() -> Any:
@@ -89,7 +81,6 @@ def maintain_tables(
     `history.expire.min-snapshots-to-keep` and branch retention can keep some of them. Trino can
     list no orphan files and plan no compaction, so those are not reported.
     """
-    check_retention(older_than_days, retain_last, orphan_delay_days)
     results: list[dict] = []
     for schema in schemas:
         tables = _rows(

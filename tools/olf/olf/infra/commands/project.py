@@ -203,15 +203,8 @@ def status(
                             }
                         )
                         continue
-                    # `helm status` alone calls a release that was rolled back
-                    # or reconciled to another activation healthy, so status
-                    # would report `active` for exactly the drift a redeploy
-                    # exists to repair. Compare what the release runs.
-                    # A stage whose Terraform-owned control plane is gone is
-                    # drifted however healthy its user deployment looks, so an
-                    # unreadable platform release is an answer, not a reason to
-                    # skip the comparison. Reported rather than raised: status
-                    # exists to describe a broken stage.
+                    # `helm status` calls a rolled-back release healthy, so compare what it runs. A missing
+                    # Terraform-owned control plane is drift too: report an unreadable platform release, do not raise.
                     platform_globals = read_platform_globals(provider, kube_context=kube_context, env=provider.env)
                     # Presence and agreement are different facts: a release that
                     # exists but runs another activation must not be reported
@@ -223,12 +216,8 @@ def status(
                         kube_context=kube_context,
                         env=provider.env,
                     ).ok
-                    # The contracted set is part of the comparison: a release
-                    # missing one of several code locations runs the recorded
-                    # activation on the rest, and reporting that as `active`
-                    # would hide the drift status exists to surface. An
-                    # unreadable contract is an answer here too, for the same
-                    # reason the platform release is.
+                    # The contracted set is compared, so a missing code location is not reported `active`. An unreadable
+                    # contract is reported too, not raised.
                     raw_contract = contract_state.load_provider_contracts(
                         str(contract_dir), environ=provider.env, resolver=provider.tools.resolver
                     )

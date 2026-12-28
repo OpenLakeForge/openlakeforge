@@ -75,9 +75,10 @@ and an organization owner must accept the new permission request.
 
 `--no-browser` (on `olf infra github connect`) prints the URL without opening it;
 without a click within 15 minutes, nothing is written. Credentials are never
-printed. To replace the app, use `olf infra secrets rotate github-app`, which
-registers a new app, replaces the Secret and restarts Dex
-([Rotate secrets](rotate-secrets.md#the-github-app)); then delete the old app
+printed. To replace the app, use `olf infra secrets rotate github-app` on a local
+deployment ([Rotate secrets](rotate-secrets.md#the-github-app)), or run
+`olf infra github connect` again on any other. Both register a new app, replace
+the Secret and restart Dex if it already runs; then delete the old app
 and its private key in the organization settings yourself. To make `olf infra deploy` fail on a missing Secret instead of
 creating the app, pass `--no-github-connect`. In CI (no terminal, or `CI`
 set) it never asks.
@@ -87,9 +88,11 @@ set) it never asks.
 A cloud deploy runs unattended and never opens a browser, so the GitHub step is
 a command of its own, run between two deploys:
 
-1. `olf infra deploy`. It builds the foundation, then refuses before the platform:
-   the Secret named by `oauth_app_secret_ref` does not exist yet, and the message
-   names `olf infra github connect`.
+1. `olf infra deploy`. It builds the foundation, prints the platform's public
+   address, then stops before the platform: the Secret named by
+   `oauth_app_secret_ref` does not exist yet. Point your domain at that address,
+   or set `spec.access.base_domain` to the `sslip.io` name it prints, before you
+   go on: the App's callback uses it.
 2. `olf infra github connect --project .`. It reads the profile's provider,
    points kubectl at the cluster the foundation made, and creates the App in
    your browser with the callback `https://auth.<base_domain>/callback`

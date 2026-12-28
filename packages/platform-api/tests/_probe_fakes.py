@@ -63,10 +63,13 @@ class Cluster:
         self.statefulsets = statefulsets or []
         self.pods = pods
         self.denied = False
+        self.collector_pods: int | None = None
 
     def __call__(self, path: str) -> Mapping[str, Any]:
         if self.denied:
             raise ProbeError("the Kubernetes API refused the read (HTTP 403)")
+        if "/daemonsets/" in path:
+            return {} if self.collector_pods is None else {"status": {"desiredNumberScheduled": self.collector_pods}}
         if "/pods" in path:
             return {"items": self.pods}
         if "/deployments" in path or "/statefulsets" in path:
@@ -151,8 +154,16 @@ def summary(
     return Summaries({SUMMARY_KEY: written.to_json().encode()})
 
 
-def spool(*, age: timedelta | None = None, size: int = 0, stage: str = "dev", seen: datetime = NOW) -> SpoolObservation:
-    return SpoolObservation(stage, seen, age, size, 512_000_000)
+def spool(
+    *,
+    age: timedelta | None = None,
+    size: int = 0,
+    stage: str = "dev",
+    seen: datetime = NOW,
+    unreadable: bool = False,
+    fluent_bit_healthy: bool = True,
+) -> SpoolObservation:
+    return SpoolObservation(stage, seen, age, size, 512_000_000, unreadable, fluent_bit_healthy)
 
 
 def healthy_cluster() -> Cluster:

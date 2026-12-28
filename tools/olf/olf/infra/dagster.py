@@ -41,10 +41,7 @@ _READ_DOCUMENT = re.compile(r"\s*(?:#[^\n]*\n\s*)*(?:query\b|\{)")
 
 
 def _is_query(document: str) -> bool:
-    """Whether the GraphQL document only reads: a `query`, or the anonymous `{ ... }` shorthand for one.
-
-    Anything else, a `mutation` or a form this does not recognise, is not replayed.
-    """
+    """Whether the document only reads (`query` or `{ ... }`); anything else is not replayed."""
     return _READ_DOCUMENT.match(document) is not None
 
 
@@ -64,12 +61,8 @@ def graphql_over(route: access.Route) -> Callable[[str, Mapping[str, Any] | None
         try:
             return post(query, variables)
         except (requests.ConnectionError, requests.Timeout) as exc:
-            # The webserver pod is Ready but the kubectl forward in front of it can die mid-suite, or keep listening
-            # while carrying nothing ("error creating error stream ... Timeout occurred"). A refusal, a reset and a
-            # timeout all make the forward suspect, so it is relaunched even if its port still accepts TCP. Then
-            # only a request that never reached the server, or a read, is sent again: after a reset or a timeout
-            # Dagster may already have acted on a mutation, and replaying `launchPipelineExecution` would start
-            # the run twice.
+            # The kubectl forward can die or stall under a Ready webserver, so relaunch it. Resend only a request
+            # that never reached the server, or a read: replaying `launchPipelineExecution` would start the run twice.
             refused = _never_reached_server(exc)
             read = _is_query(query)
             # The webserver closes an idle keep-alive connection after 5 s and the forward does not say so, so

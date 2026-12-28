@@ -481,6 +481,33 @@ def test_run_config_chooses_the_layer_the_windows_and_compaction(monkeypatch: py
     assert calls == [{"schemas": ["sales_gold"], **config}]
 
 
+def test_each_layer_gets_its_own_settings_from_the_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _with_bergman(monkeypatch)
+    profile = {"silver": {"compact": True, "retain_last": 15}, "gold": {"older_than_days": 30}}
+    monkeypatch.setenv("OPENLAKEFORGE_MAINTENANCE_SETTINGS", json.dumps(profile))
+
+    metadata = _maintenance_metadata(_maintenance())
+
+    silver = {**_DEFAULTS, "compact": True, "retain_last": 15}
+    gold = {**_DEFAULTS, "compact": False, "older_than_days": 30}
+    assert calls == [
+        {"schemas": ["sales_silver", "supply_chain_silver"], **silver},
+        {"schemas": ["sales_gold"], **gold},
+    ]
+    assert metadata["settings"] == {"silver": silver, "gold": gold}
+
+
+def test_run_config_wins_over_the_profile_for_that_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _with_bergman(monkeypatch)
+    profile = {"gold": {"compact": True, "older_than_days": 30, "retain_last": 15}}
+    monkeypatch.setenv("OPENLAKEFORGE_MAINTENANCE_SETTINGS", json.dumps(profile))
+
+    _maintenance({"layers": ["gold"], "compact": False, "older_than_days": 8})
+
+    expected = {**_DEFAULTS, "compact": False, "older_than_days": 8, "retain_last": 15}
+    assert calls == [{"schemas": ["sales_gold"], **expected}]
+
+
 @pytest.mark.parametrize("fault", [{"fail_on": "sales_silver"}, {"error_on": "sales_silver"}])
 def test_a_failed_silver_layer_or_table_fails_the_run_after_gold_is_maintained(
     monkeypatch: pytest.MonkeyPatch, fault: dict[str, str]

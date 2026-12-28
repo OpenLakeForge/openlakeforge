@@ -477,7 +477,7 @@ module "metrics" {
   stage_namespaces    = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
   platform_namespaces = [kubernetes_namespace_v1.log_collector.metadata[0].name]
   trino_targets       = { for name, namespace in local.stage_namespaces : name => "${local.trino_service.name}.${namespace}.svc:${local.trino_service.port}" if var.trino_enabled }
-  # The SeaweedFS chart (4.54.0) starts every process with -metricsPort=9327 and names that port on its Services.
+  # The SeaweedFS chart (4.59.0) starts every process with -metricsPort=9327 and names that port on its Services.
   object_store_targets = {
     for service in ["master", "volume", "filer", "s3"] : service => "seaweedfs-${service}.${kubernetes_namespace_v1.shared.metadata[0].name}.svc:9327" if !local.external_store
   }
@@ -660,7 +660,8 @@ module "platform_api" {
   # The FQN root of each governed stage's tables in OpenMetadata, as the quality reconciler is given it.
   openmetadata_databases = { for name in keys(local.governed_stages) : name => local.stage_catalog_contracts[name].catalog_database_fqn }
   # The collector's spool probes (ADR 0022, decision 2), read over F42.
-  log_collector_probe_url = module.log_collector.probe_url
+  log_collector_probe_url  = module.log_collector.probe_url
+  log_collector_daemon_set = module.log_collector.daemon_set
   # Polaris's management port, read over F43 (readiness only, no credential).
   polaris_health_url = module.polaris.health_url
   # The metrics read path (ADR 0024), over F45; Slim renders it disabled.
@@ -678,6 +679,8 @@ module "platform_api" {
   file_buckets      = local.platform_api_file_buckets
   ops_bucket        = var.ops_bucket_name
   files_secret_name = local.object_store.files_secret_name
+  # What is deployed, not var.storage_adapter: the generic adapter can also front the in-cluster SeaweedFS.
+  object_store = local.external_store ? "s3_compatible" : "seaweedfs"
   # One Superset service user per stage with Superset; this module mints each
   # password and copies it into the stage's namespace (ADR 0017, Exception E1).
   superset_service_users = { for name in keys(local.analytics_stages) : name => kubernetes_namespace_v1.stage[name].metadata[0].name }
@@ -720,6 +723,19 @@ resource "terraform_data" "platform_api_probe_grant" {
   }
 }
 
+locals {
+  # A tainted node cannot run Traefik. The node.kubernetes.io taints are passing states (cordoned, not ready, disk
+  # pressure): the names still lead there, so moving Traefik away would not make it reachable.
+  access_node_hostnames = sort([
+    for node in data.kubernetes_nodes.all.nodes : node.metadata[0].labels["kubernetes.io/hostname"]
+    if length(setintersection(var.access_addresses, [for address in node.status[0].addresses : address.address])) > 0
+    && length([
+      for taint in try(node.spec[0].taints, []) : taint
+      if taint.effect != "PreferNoSchedule" && !startswith(taint.key, "node.kubernetes.io/")
+    ]) == 0
+  ])
+}
+
 module "traefik" {
   source = "../../modules/access/traefik"
   count  = local.access_enabled ? 1 : 0
@@ -731,6 +747,7 @@ module "traefik" {
   route_tls          = local.route_tls
   # Only kind labels a node ingress-ready; without a foundation Traefik takes any worker.
   kind_node_placement = var.foundation_enabled
+  node_hostnames      = local.access_node_hostnames
   trusted_proxies     = var.access_tls == "external" ? var.access_trusted_proxies : []
   # e2e fixture only: the customer's edge, in front of this Traefik.
   test_edge = var.access_tls == "external" && var.access_test_edge ? {

@@ -249,18 +249,9 @@ class _ImageDeploymentSource:
     image_key_paths: tuple[tuple[str, ...], ...] | None = None
 
 
-# Every non-build-only catalog image, mapped to exactly where its deployed
-# reference lives and how to read it. Terraform embeds the complete
-# "repo:tag@digest" as one string. Helm values either embed a full reference
-# at one YAML key path or split it across explicit registry, repository, and
-# tag keys; split values are reconstructed from deployment fields, never from
-# the catalog, so a mirror/repository change is detected as drift too.
-#
-# A catalog image not covered by this map and not in _BUILD_ONLY_IMAGES fails
-# the check outright: matching by loose text search (an earlier version of
-# this check) could not tell "not deployed anywhere in this repo" apart from
-# "deployed, but the tag changed since this was last searched for" -- a
-# version bump made the drift this check exists to catch disappear silently.
+# Every non-build-only catalog image, mapped to where its deployed reference is declared. Split Helm values
+# are rebuilt from deployment fields, never the catalog, so mirror changes show as drift. An unmapped image
+# fails the check: a text search could not tell "not deployed" from "tag changed".
 # A tuple registers one image deployed from differently shaped sources.
 _IMAGE_DEPLOYMENT_SOURCES: dict[str, _ImageDeploymentSource | tuple[_ImageDeploymentSource, ...]] = {
     "k8s_bootstrap": _ImageDeploymentSource(
@@ -558,13 +549,8 @@ def _check_images_match_deployment_sources(repo_root: Path, catalog: dict[str, A
 
 _IMAGE_SOURCE_PIN_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 
-# Catalog images built from a tracked directory, and the catalog pins that
-# are inputs to that build. `superset` is the only one today: its digest is
-# pinned while a release builds the image from `images/superset`, so a change
-# to that directory ships only when someone remembers to republish and repin
-# - an edit to the directory once shipped three days before anyone noticed,
-# and a deploy from `main` crashed Superset with ImportError. The
-# recorded fingerprint turns that skew into a failing check.
+# Images built from a tracked directory, and the pins that feed the build. Their digest is pinned while the
+# directory changes, so the recorded fingerprint fails the check until the image is republished and repinned.
 _IMAGE_SOURCE_PINS: dict[str, tuple[str, ...]] = {
     "superset": ("superset_base",),
 }

@@ -66,12 +66,8 @@ def resolve_stage_report_target(environ: Mapping[str, str], *, stage: str = "") 
         raise ReportStageError(
             f"stage {resolved_stage!r} resolved no {', '.join(missing)}: deploy the platform for this stage first."
         )
-    # Only a contract that was actually applied for this stage counts.
-    # `build_contract_env` synthesizes a dev-shaped environment, and keeps any
-    # caller-exported value, when the Terraform output is unavailable -- so a
-    # shell still holding another deployment's `lakehouse_<stage>` bindings
-    # would pass any check on the values themselves. The provenance marker is
-    # written only when a contract was applied and unset otherwise.
+    # Only the provenance marker proves a contract was applied for this stage: without one, `build_contract_env`
+    # keeps caller-exported values, possibly another deployment's bindings.
     applied = environ.get(CONTRACT_STAGE_ENV, "")
     if not applied or applied != resolved_stage:
         raise ReportStageError(
@@ -137,15 +133,8 @@ def deploy_reports(
     schema_prefix: str = "",
     environ: Mapping[str, str] | None = None,
 ) -> None:
-    # Computed before touching the cluster: a declared-but-unmounted bundle
-    # must still fail loudly, and validate_report_registry already does that
-    # (raises before returning) whenever declared_report_dirs is given, so
-    # reaching the empty check below means every declared dashboard really
-    # is missing -- i.e. none are declared at all (a scaffolded-but-
-    # undeclared draft, or any project that simply has no dashboards yet).
-    # That is a legitimate state, not a misconfiguration: importing nothing
-    # is the correct outcome, not an error to wait for a live Superset
-    # just to report.
+    # Computed before touching the cluster: validate_report_registry raises for a declared but unmounted
+    # bundle, so empty here means none is declared, which needs no live Superset.
     report_dirs = (
         [report_source_dir]
         if report_source_dir

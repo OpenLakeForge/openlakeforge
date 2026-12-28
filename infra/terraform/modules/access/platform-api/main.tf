@@ -30,7 +30,8 @@ locals {
     stage_namespaces = var.probe_namespaces
     trino_urls       = var.trino_urls
     # The log collector's spool probes (ADR 0022, decision 2), over F42.
-    log_collector_probe_url = var.log_collector_probe_url
+    log_collector_probe_url  = var.log_collector_probe_url
+    log_collector_daemon_set = var.log_collector_daemon_set
     # Polaris's readiness check on its management port (ADR 0021, decision 7), over F43.
     polaris_health_url     = var.polaris_health_url
     openmetadata_url       = var.openmetadata_url
@@ -60,6 +61,8 @@ locals {
     file_buckets           = var.file_buckets
     ops_bucket             = var.ops_bucket
     files_max_upload_bytes = var.files_max_upload_bytes
+    # Named in the file capabilities so the portal shows the store in use.
+    object_store = var.object_store
     # Each stage's Superset, reached in-cluster over F35 as the service user
     # whose password is mounted below; the username is the same on every stage.
     superset_urls     = var.superset_urls

@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔ (#22) · on-prem ✔ (K3s; no retention on your own S3 store) · Scaleway ✔ · OVHcloud: wired, no retention · AWS ✘ (polling CronJob, v1 only; retention applied) · Azure ✘ (polling CronJob, v1 only) |
+| Built | local ✔ (#22) · on-prem ✔ (K3s; no retention on your own S3 store) · Scaleway ✔ · OVHcloud: wired (retention rules set, not yet proven on a live stack) · AWS ✘ (polling CronJob, v1 only; retention applied) · Azure ✘ (polling CronJob, v1 only) |
 
 ## Context
 
@@ -98,8 +98,8 @@ permission matrix checks. Enforced by:
 `tools/olf/tests/common/test_log_archive_v2.py`.
 
 **D6. Retention is applied by the object store: a SeaweedFS filer path TTL on
-local, a bucket lifecycle rule on Scaleway and AWS.** `retention_days` is
-applied to the prefixes the logs are written under and reported as
+local, a bucket lifecycle rule on Scaleway, OVHcloud and AWS.**
+`retention_days` is applied to the prefixes the logs are written under and reported as
 `logs.archive.retention_supported`: the collector's v2 prefixes, and on AWS,
 which has no collector, each stage's `activations/<stage>/logs/k8s/`. A
 lifecycle rule also reaches objects already stored; on AWS, whose buckets are
@@ -108,12 +108,15 @@ sets `fs.configure -ttl` on each prefix, not an S3 lifecycle rule. Up to 255
 days the TTL is in days; above that it is the shortest whole number of weeks,
 months (30 days) or years (365 days) that is at least `retention_days`, the
 larger unit on a tie: rounded up, never down. The TTL reaches only objects
-written after it is set. OVHcloud and Azure apply none (`retention_supported:
-false`). Enforced by: the `object_retention` Job of
+written after it is set. On OVHcloud the Job that makes the buckets sets the
+rules and only warns when they are refused, so `retention_supported` stays
+`false` until a live deployment has shown them. Azure applies none
+(`retention_supported: false`). Enforced by: the `object_retention` Job of
 `infra/terraform/modules/storage/seaweedfs`,
 `seaweedfs/tests/object_retention.tftest.hcl`,
 `tools/olf/olf/infra/e2e/_log_retention.py`, and the lifecycle tests of
-`modules/storage/scaleway-object-storage` and `modules/storage/aws-s3`.
+`modules/storage/scaleway-object-storage`,
+`modules/storage/ovhcloud-object-storage` and `modules/storage/aws-s3`.
 
 **D7. A read of the archive is bounded by what it lists, fetches and holds, and
 returns exactly what a sequential read would.** A v2 read lists only the hour
@@ -148,8 +151,9 @@ signals, their thresholds and the spool probe are in
 - Some lines can be lost without an indicator, and which data is discarded at
   the spool limit is not promised ([what
   survives](../guides/operations/log-archive.md#what-survives)).
-- A stage whose pods log nothing reads like a stalled collector on the newest
-  object signal, which is not computed for the platform prefix.
+- A late newest object reads healthy only where every collector pod the
+  DaemonSet wants is shown alive with no upload of the stage overdue; the
+  signal is not computed for the platform prefix.
 - The API's one log reader key covers every stage's archive and the platform's,
   so its permission matrix is all that separates their readers.
 - No workload sets `openlakeforge.io/domain` or `openlakeforge.io/product` yet,
@@ -203,3 +207,4 @@ signals, their thresholds and the spool probe are in
 - 2026-12-27 (#2157): D6: lifecycle rules apply the retention on Scaleway and
   AWS.
 - 2026-12-27: D1 names every provider where the collector runs.
+- 2026-12-28 (#2158): D6: OVHcloud's bucket Job sets the lifecycle rules.

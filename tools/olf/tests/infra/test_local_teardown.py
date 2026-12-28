@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -266,6 +267,29 @@ def test_platform_down_orders_superset_job_delete_before_destroy_and_namespace_d
         "namespace-delete",
         "namespace-delete",
     ]
+
+
+def test_platform_down_repairs_a_null_identity_before_the_destroy(tmp_path: Path) -> None:
+    """A create that timed out stores a null identity, and a destroy refreshes the state like an apply does."""
+    config = _config(tmp_path)
+    null = {"api_version": None, "kind": None, "name": None, "namespace": None}
+    resource = {"mode": "managed", "type": "kubernetes_deployment_v1", "name": "portal"}
+    config.paths.platform_state_path.parent.mkdir(parents=True, exist_ok=True)
+    config.paths.platform_state_path.write_text(
+        json.dumps({"serial": 1, "resources": [{**resource, "instances": [{"identity": null, "attributes": {}}]}]})
+    )
+    seen: list[dict] = []
+
+    class _DestroyRunner(_TeardownScriptedRunner):
+        def run(self, command, **kwargs):  # type: ignore[override]
+            result = super().run(command, **kwargs)
+            if self.calls[-1].argv[0] == "terraform" and "destroy" in self.calls[-1].argv:
+                seen.append(json.loads(config.paths.platform_state_path.read_text()))
+            return result
+
+    teardown.platform_down(config, _toolkit(_DestroyRunner()), env={})
+
+    assert seen[0] == {"serial": 2, "resources": [{**resource, "instances": [{"attributes": {}}]}]}
 
 
 def test_platform_down_destroy_uses_the_topology_var_subset(tmp_path: Path) -> None:

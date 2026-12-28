@@ -106,6 +106,11 @@ run "dex_serves_person_queries" {
   }
 
   assert {
+    condition     = [for ref, route in local.ingress_routes : ref if try(route.buffered, false)] == ["stage/dev/query", "stage/dev/query_api", "stage/prod/query", "stage/prod/query_api"]
+    error_message = "Traefik buffers Trino's routes and no other: the rest may stream"
+  }
+
+  assert {
     condition     = jsondecode(module.platform_api[0].settings_json).public_origin == "https://olf.localhost"
     error_message = "public_origin must carry the route scheme and the base domain"
   }
@@ -188,6 +193,11 @@ run "plain_http_without_identity_serves_the_api_anonymously" {
   variables {
     identity_issuer = null
     access_tls      = "none"
+  }
+
+  assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).object_store == "seaweedfs"
+    error_message = "the portal names the in-cluster SeaweedFS"
   }
 
   assert {
@@ -702,6 +712,11 @@ run "a_customer_store_deploys_no_seaweedfs_and_is_the_storage_contract" {
   }
 
   assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).object_store == "s3_compatible"
+    error_message = "with a customer store the portal must not name SeaweedFS"
+  }
+
+  assert {
     condition     = length(module.seaweedfs) == 0
     error_message = "a customer store must deploy no SeaweedFS"
   }
@@ -947,6 +962,34 @@ run "the_coredns_rewrite_needs_no_row_to_the_issuers_address" {
   assert {
     condition     = length([for f in local.policy_flows : f if f.id == "F55"]) == 0
     error_message = "on kind the issuer's name leads to Traefik's Service, which F4 covers"
+  }
+}
+
+# Traefik holds hostPorts, so it must run on the node the names lead to.
+run "onprem_traefik_runs_on_the_node_the_domain_points_at" {
+  command = plan
+
+  variables {
+    foundation_enabled = false
+    provider_name      = "onprem"
+    kube_context       = "k3d-olf-onprem"
+    access_tls         = "local-ca"
+    access_addresses   = ["10.20.0.12", "10.20.0.13", "10.20.0.14"]
+  }
+
+  override_data {
+    target = data.kubernetes_nodes.all
+    values = { nodes = [
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "elsewhere" } }], spec = [{ pod_cidr = "", taints = [] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.11" }] }] },
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "control-plane" } }], spec = [{ pod_cidr = "", taints = [{ key = "node-role.kubernetes.io/control-plane", value = "", effect = "NoSchedule" }] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.12" }] }] },
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "matches" } }], spec = [{ pod_cidr = "", taints = [] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.13" }] }] },
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "cordoned" } }], spec = [{ pod_cidr = "", taints = [{ key = "node.kubernetes.io/unschedulable", value = "", effect = "NoSchedule" }] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.14" }] }] },
+    ] }
+  }
+
+  assert {
+    condition     = local.access_node_hostnames == tolist(["cordoned", "matches"])
+    error_message = "only the nodes with an address of the domain, and no taint Traefik cannot pass, are chosen"
   }
 }
 

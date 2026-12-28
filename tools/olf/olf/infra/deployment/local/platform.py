@@ -11,10 +11,10 @@ import json
 import os
 import platform as host_platform
 import re
+import socket
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -314,16 +314,27 @@ def prepare_charts(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mappin
 
 
 def topology_variables(config: LocalDeploymentConfig) -> dict[str, str]:
-    """The resolved topology, as the platform root's typed Terraform inputs.
-
-    See `olf.common.deployment.context.topology_variables` - shared with the AWS
-    and Azure roots, which took on the same `stages` input.
-    """
+    """The resolved topology as the platform root's typed inputs (`olf.common.deployment.context`)."""
     return _topology_variables(config.context)
 
 
 # Deploys the TLS-terminating proxy that plays the customer's edge (the tls: external e2e variant).
 TEST_EDGE_ENV = "OLF_E2E_TEST_EDGE"
+
+
+def _domain_addresses(base_domain: str) -> list[str]:
+    """Where the domain points, seen from this machine: the root runs Traefik on the node with one of these addresses.
+    Only a warning when it does not resolve: this machine's DNS can differ from the cluster's."""
+    try:
+        found = {str(info[4][0]) for info in socket.getaddrinfo(base_domain, 443, type=socket.SOCK_STREAM)}
+    except OSError:
+        log.warn(
+            f"{base_domain} does not resolve on this machine. Point DNS A records for it and *.{base_domain} at a "
+            "node, or Traefik runs on a node you did not choose and sign-in cannot reach it."
+        )
+        return []
+    log.info(f"{base_domain} is {', '.join(sorted(found))}: Traefik runs on the node with that address, if one has it.")
+    return sorted(found)
 
 
 def access_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -334,6 +345,8 @@ def access_variables(config: LocalDeploymentConfig, environ: Mapping[str, str] |
     variables = {"access_base_domain": access.base_domain, "access_tls": access.tls}
     if not access.portal_enabled:
         variables["access_portal_enabled"] = "false"
+    if not config.context.has_foundation:
+        variables["access_addresses"] = json.dumps(_domain_addresses(access.base_domain))
     if access.tls == "external":
         env = os.environ if environ is None else environ
         variables["access_trusted_proxies"] = json.dumps(list(access.trusted_proxies))
@@ -407,7 +420,7 @@ def github_connect_needed(config: LocalDeploymentConfig, tools: Toolkit, *, env:
         return False
     if not (sys.stdin.isatty() and sys.stdout.isatty() and not os.environ.get("CI")):
         return False
-    if config.cluster.name not in tools.kind.get_clusters(env=env):
+    if config.context.has_foundation and config.cluster.name not in tools.kind.get_clusters(env=env):
         return True
     result = _read_github_secret(config, tools, env=env, output="name")
     return not result.ok and "NotFound" in result.stderr
@@ -632,13 +645,10 @@ def platform_apply_variables(config: LocalDeploymentConfig) -> dict[str, str]:
 
 
 def chart_path_variable(config: LocalDeploymentConfig, setting: ChartSetting) -> str:
-    """The `chart` value Terraform stores for a release, which a plan from another clone compares against its own.
+    """The `chart` value Terraform stores, which a plan from another clone compares against its own.
 
-    An archive in olf's own chart cache is passed relative to the directory Terraform runs in (`-chdir` moves the
-    process there, so the helm provider resolves it against that directory): the same layout gives the same string in
-    every clone and every `OLF_HOME`, and a chart version or digest change still changes the file name. An
-    operator-supplied archive keeps its absolute path.
-    """
+    An archive in olf's cache is passed relative to the `-chdir` directory, so it is the same in every clone and
+    `OLF_HOME`; an operator's archive stays absolute."""
     package = Path(setting.package_path)
     if setting.supplied or not package.is_relative_to(config.paths.helm_cache_dir):
         return str(package)
@@ -646,21 +656,10 @@ def chart_path_variable(config: LocalDeploymentConfig, setting: ChartSetting) ->
 
 
 def cached_chart_variables(config: LocalDeploymentConfig) -> dict[str, str]:
-    """Chart archives already in the local cache.
+    """Chart archives already cached, so destroy works without reaching the chart repositories.
 
-    A `helm_release` whose `chart` is a repository name makes the Terraform
-    helm provider fetch that repository's index -- on destroy as well as on
-    apply -- so a teardown would need the chart repos to be reachable to
-    remove a release. Pointing it back at the archive the apply used keeps
-    destroy working offline. Archives that are not cached are omitted rather
-    than passed as missing paths, which the provider would reject outright.
-
-    This walks every known chart, not only the ones this topology deploys.
-    Disabling the last analytics or governance stage is exactly the apply that
-    has to destroy that release, and by then the capability gate no longer
-    selects its chart -- so an apply, too, is given the cached archives for the
-    optional releases that may still be in state.
-    """
+    Missing ones are omitted (the provider rejects a missing path). Every known chart is listed, because the
+    apply that disables a capability must still destroy its release."""
     return {
         TERRAFORM_VARIABLE_KEY[setting.name]: chart_path_variable(config, setting)
         for setting in config.charts.all_values()
@@ -684,8 +683,6 @@ def platform_destroy_variables(config: LocalDeploymentConfig) -> dict[str, str]:
     )
 
 
-# What `terraform import` prints when the object it was asked to adopt does not exist.
-_NON_EXISTENT_IMPORT = "Cannot import non-existent remote object"
 # What `terraform output` says when the root has never been applied, or was
 # applied before this output existed. Anything else is a real failure.
 _NO_APPLIED_OUTPUT_MARKERS = (
@@ -696,14 +693,9 @@ _NO_APPLIED_OUTPUT_MARKERS = (
 
 
 def applied_stage_names(config: DeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> tuple[str, ...]:
-    """Stages the platform root has already applied, empty before any apply.
+    """Stages the platform root has applied, empty before any apply.
 
-    Only a positively identified "there is no such output" answer counts as
-    empty. Any other `terraform output` failure -- an unreadable state file, a
-    lock, a broken toolchain -- propagates: swallowing it would report a
-    multi-stage deployment as having no stages, and `require_no_stage_removal`
-    would then wave through the very apply it exists to stop.
-    """
+    Only "no such output" means empty: swallowing other errors would defeat `require_no_stage_removal`."""
     applied = _applied_output(config, tools, "stage_names", env=env)
     if not isinstance(applied, list):
         return ()
@@ -775,21 +767,10 @@ def require_no_stage_removal(
     kube_context: str,
     env: Mapping[str, str],
 ) -> None:
-    """Refuse an ordinary apply that would drop an already-deployed stage.
+    """Refuse an ordinary apply that would drop a deployed stage: it deletes the namespace and credentials.
 
-    Disabling a stage in the Deployment Profile is a destructive operation:
-    the apply that follows deletes that stage's namespace, the services in it,
-    and their credentials. Its databases on the shared PostgreSQL server are
-    deliberately left behind -- dropping a stage's run and report history as a
-    side effect of a profile edit is not something an apply should do -- so
-    re-enabling the stage reconnects to that existing state. Terraform's own
-    `prevent_destroy` cannot be made conditional, so the opt-in lives here.
-
-    This runs before the drift reset, and deliberately covers what is in the
-    cluster as well as what is in state: the reset tears the platform down by
-    label, so with state missing it would otherwise delete a dropped stage's
-    namespace under a guard that had nothing to read.
-    """
+    Its databases on shared PostgreSQL are left behind on purpose. `prevent_destroy` cannot be conditional.
+    Run before the drift reset, and check the cluster too: the reset deletes by label even without state."""
     removed = deployed_stages_the_topology_dropped(config, tools, kube_context=kube_context, env=env)
     if not removed or config.context.allow_stage_removal:
         return
@@ -1005,24 +986,17 @@ def apply_targets(
     )
 
 
-@dataclass(frozen=True)
-class NullIdentityInstance:
-    address: str
-    import_id: str | None
-    tainted: bool
-
-
-def null_identity_instances(state: Mapping[str, Any]) -> list[NullIdentityInstance]:
-    """Every `kubernetes_*` resource instance stored with an identity whose fields are all null.
+def drop_null_identities(state: Mapping[str, Any]) -> list[str]:
+    """Remove, in place, every stored `kubernetes_*` identity whose fields are all null; returns their addresses.
 
     hashicorp/kubernetes 2.38 records an identity per resource, and a create that fails after the object exists
     (a rollout wait that times out) stores it with every field null. The next refresh reads the real identity,
     Terraform rejects it as an "Unexpected Identity Change", and every later apply aborts before planning.
-    Terraform accepts a refreshed identity when none was stored, so a re-import clears it. The import id of a
-    `kubernetes_*` resource is its `namespace/name` id; other providers' ids differ (helm_release imports as
-    `namespace/name` but stores the bare name), so they are left alone.
+    Terraform accepts a refreshed identity when none was stored. The rest of the entry stays, its `tainted` status
+    included, so the next apply replaces the object and waits for it again. `terraform import` cannot do this repair:
+    it reads no data source, and the providers and `for_each` keys of the root depend on some.
     """
-    found = []
+    dropped = []
     for resource in state.get("resources", []):
         if resource.get("mode") != "managed" or not resource["type"].startswith("kubernetes_"):
             continue
@@ -1031,25 +1005,14 @@ def null_identity_instances(state: Mapping[str, Any]) -> list[NullIdentityInstan
             identity = instance.get("identity")
             if not isinstance(identity, dict) or any(value is not None for value in identity.values()):
                 continue
-            attributes = instance.get("attributes") or {}
-            metadata = (attributes.get("metadata") or [{}])[0]
-            import_id = attributes.get("id") or "/".join(
-                part for part in (metadata.get("namespace"), metadata.get("name")) if part
-            )
+            del instance["identity"]
+            instance.pop("identity_schema_version", None)
             key = instance.get("index_key")
-            address = base if key is None else f"{base}[{json.dumps(key)}]"
-            found.append(NullIdentityInstance(address, import_id or None, instance.get("status") == "tainted"))
-    return found
+            dropped.append(base if key is None else f"{base}[{json.dumps(key)}]")
+    return dropped
 
 
-def reimport_null_identity_instances(
-    config: LocalDeploymentConfig,
-    tools: Toolkit,
-    *,
-    var_files: tuple[str, ...],
-    variables: Mapping[str, str],
-    env: Mapping[str, str],
-) -> None:
+def repair_null_identities(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> None:
     state_path = config.paths.platform_state_path
     platform_dir = config.paths.platform_terraform_dir
     # With a remote backend there is no state file: Terraform reads and writes the Secret or the object.
@@ -1060,54 +1023,19 @@ def reimport_null_identity_instances(
         state_text = state_path.read_text()
     else:
         return
-    for instance in null_identity_instances(json.loads(state_text or "{}")):
-        if instance.import_id is None:
-            log.warn(
-                f"{instance.address} is stored with a null identity but has no id to re-import it by; the apply "
-                "will fail with 'Unexpected Identity Change' until it is removed from state by hand."
-            )
-            continue
-        log.warn(f"{instance.address} is stored with a null identity after an interrupted create; re-importing it...")
-        before = tools.terraform.state_pull(platform_dir, env=env).encode() if remote else state_path.read_bytes()
-        tools.terraform.state_rm(platform_dir, instance.address, env=env)
-        try:
-            tools.terraform.import_resource(
-                platform_dir, instance.address, instance.import_id, var_files=var_files, variables=variables, env=env
-            )
-        except CommandExecutionError as exc:
-            if _NON_EXISTENT_IMPORT in exc.stderr:
-                # The failed object is gone (an unhealthy release or failed Job cleaned up above): the apply
-                # creates it again, which is what removing it from state is for.
-                continue
-            # Out of state while the object exists, every later apply would fail "already exists".
-            if remote:
-                _restore_remote_state(tools, platform_dir, before, env=env, cause=exc)
-            else:
-                state_path.write_bytes(before)
-            raise
-        if instance.tainted:
-            # A create that failed left it tainted so the next apply replaces it and waits again; the import
-            # alone would adopt a Job that never completed or a Deployment that never rolled out.
-            tools.terraform.taint(platform_dir, instance.address, env=env)
-
-
-def _restore_remote_state(
-    tools: Toolkit, platform_dir: Path, snapshot: bytes, *, env: Mapping[str, str], cause: CommandExecutionError
-) -> None:
-    """Put the pre-`state rm` snapshot back. `state rm` advanced the remote serial, and Terraform refuses an unforced
-    push at or below it, so the snapshot goes up one serial past the current state, of the same lineage only."""
-    document = json.loads(snapshot)
-    current = json.loads(tools.terraform.state_pull(platform_dir, env=env) or "{}")
-    if current.get("lineage") != document.get("lineage"):
-        raise DeploymentPreconditionError(
-            f"re-importing failed ({cause}) and the state could not be restored: the remote state's lineage "
-            f"{current.get('lineage')!r} differs from the saved one {document.get('lineage')!r}"
-        ) from cause
-    document["serial"] = int(current.get("serial", 0)) + 1
+    state = json.loads(state_text or "{}")
+    dropped = drop_null_identities(state)
+    if not dropped:
+        return
+    log.warn(f"Repairing the state of {', '.join(dropped)}: an interrupted create stored a null identity.")
+    state["serial"] = int(state.get("serial", 0)) + 1  # Terraform refuses an unforced push at or below the current one
+    if not remote:
+        state_path.write_text(json.dumps(state))
+        return
     with tempfile.TemporaryDirectory() as scratch:  # state can hold secrets: private dir, removed at once
-        saved = Path(scratch) / "state.json"
-        saved.write_text(json.dumps(document))
-        tools.terraform.state_push(platform_dir, saved, env=env)
+        repaired = Path(scratch) / "state.json"
+        repaired.write_text(json.dumps(state))
+        tools.terraform.state_push(platform_dir, repaired, env=env)
 
 
 def reset_drifted_platform_if_needed(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]) -> bool:
@@ -1411,7 +1339,7 @@ def platform_up(
                 kubeconfig=config.paths.kubeconfig_path,
                 env=env,
             )
-        reimport_null_identity_instances(config, tools, var_files=var_files, variables=variables, env=env)
+        repair_null_identities(config, tools, env=env)
         tools.terraform.apply(platform_dir, var_files=var_files, variables=variables, env=env)
 
     grow_seaweedfs_volumes(config, tools, kube_context=config.kube_context, env=env)

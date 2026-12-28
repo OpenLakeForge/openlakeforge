@@ -413,9 +413,7 @@ def service_signal(
 ) -> Signal:
     """A SERVICE signal observed `now`: UNKNOWN when a probe could not answer, DISABLED for a component that is off.
 
-    `last_success_at` is dropped on an UNKNOWN or DISABLED signal: a time read from an observation that is stale or
-    could not be judged must not stand beside it as if it were current evidence.
-    """
+    `last_success_at` is dropped on both, so a stale or unjudged time never stands as current evidence."""
     _check_clock(now, max_age)
     if state in (HealthState.UNKNOWN, HealthState.DISABLED):
         last_success_at = None

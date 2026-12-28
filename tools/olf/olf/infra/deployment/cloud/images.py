@@ -20,12 +20,7 @@ from olf.infra.deployment.cloud.config import CloudDeploymentConfig, CloudImageS
 
 
 def resolve_effective_images(images: CloudImageSettings, facts: FoundationFacts) -> CloudImageSettings:
-    """Fill empty repository fields from the foundation's registry.
-
-    An explicit env override always wins; otherwise
-    the ECR/ACR repository derived from the foundation's Terraform outputs
-    applies.
-    """
+    """Fill empty repository fields from the foundation's registry; an explicit env override wins."""
     return replace(
         images,
         project_code_repository=images.project_code_repository or facts.project_code_repository,

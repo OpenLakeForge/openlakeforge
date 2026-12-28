@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from openlakeforge_platform_api.app import create_app
 from openlakeforge_platform_api.files import FILE_OPERATIONS, touches_audit_prefix
-from openlakeforge_platform_api.settings import Settings
+from openlakeforge_platform_api.settings import OBJECT_STORES, Settings
 
 # the role matrix
 
@@ -53,11 +53,12 @@ def test_file_capabilities_per_role(api: TestClient, mint: Mint) -> None:
     assert admin == {
         "stages": [{"stage": stage, "operations": read} for stage in ("dev", "uat", "prod")],
         "max_upload_bytes": 1_073_741_824,
+        "object_store": None,
     }
     assert engineer["stages"] == [{"stage": "dev", "operations": read}]
     for role in ("analyst", "viewer"):
         body = api.get("/api/v1/file-capabilities", headers=_as(mint, role)).json()
-        assert body == {"stages": [], "max_upload_bytes": 1_073_741_824}
+        assert body == {"stages": [], "max_upload_bytes": 1_073_741_824, "object_store": None}
 
 
 def test_file_capabilities_omit_a_stage_with_no_buckets(settings: Settings, s3: FakeS3, mint: Mint) -> None:
@@ -67,6 +68,17 @@ def test_file_capabilities_omit_a_stage_with_no_buckets(settings: Settings, s3: 
     body = api.get("/api/v1/file-capabilities", headers=_as(mint, "platform-admin")).json()
 
     assert [entry["stage"] for entry in body["stages"]] == ["dev"]
+
+
+@pytest.mark.parametrize("store", OBJECT_STORES)
+def test_file_capabilities_name_the_configured_object_store(
+    settings: Settings, s3: FakeS3, mint: Mint, store: str
+) -> None:
+    api = TestClient(create_app(_settings(settings, object_store=store), files_store=s3))
+
+    body = api.get("/api/v1/file-capabilities", headers=_as(mint, "data-engineer")).json()
+
+    assert body["object_store"] == store
 
 
 # buckets

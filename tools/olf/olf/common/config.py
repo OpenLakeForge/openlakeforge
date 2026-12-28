@@ -20,12 +20,9 @@ def namespace(*, environ: Mapping[str, str] | None = None) -> str:
 
 
 def shared_namespace(*, environ: Mapping[str, str] | None = None) -> str:
-    """The namespace owning the shared platform services.
+    """The namespace of the services deployed once per cluster (Trino, Polaris, SeaweedFS, PostgreSQL, OpenMetadata).
 
-    Trino, Polaris, SeaweedFS, PostgreSQL, and OpenMetadata are deployed once
-    per cluster; only the stage-scoped services live in `namespace()`. The
-    single-namespace cloud POC roots export the stage namespace for both.
-    """
+    The single-namespace cloud POC roots export the stage namespace for both."""
     return _environ(environ).get("OPENLAKEFORGE_SHARED_NAMESPACE") or namespace(environ=environ)
 
 

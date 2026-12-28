@@ -119,27 +119,21 @@ olf infra deploy
 still private and which scopes hold a state or a lock. Creating the cluster
 takes most of the time.
 
-**Published access.** OVHcloud gives the Traefik LoadBalancer a public IP and
-no DNS name, so the first deploy cannot know where your names should point.
-After the platform phase, read the IP with `olf`'s own kubectl and the
-deployment's kubeconfig (from a source checkout, the kubeconfig is
-`<project>/.tmp/kubeconfigs/ovhcloud.yaml` instead; see
-[`--kubeconfig-path`](../../reference/cli.md)):
+**Published access** takes two deploys, because your names must point at an address
+OVHcloud chooses:
 
-```bash
-KUBECTL="$(olf toolchain path kubectl)"
-export KUBECONFIG=~/.openlakeforge/state/ovhcloud/kubeconfig.yaml
-"$KUBECTL" -n olf-system get svc traefik
-```
+1. `olf infra deploy` creates the cluster and the platform's LoadBalancer, prints
+   its public address, then stops because GitHub sign-in is not connected yet.
+2. Point two DNS A records, `<base_domain>` and `*.<base_domain>`, at that
+   address. Use DNS only, with no CDN proxy in front. With no domain of your own,
+   set `base_domain` to the `<ip-with-dashes>.sslip.io` name `olf` prints
+   (`151-80-202-6.sslip.io` for `151.80.202.6`); use it for test sessions only.
+3. `olf infra github connect` creates the GitHub App for that domain: see
+   [Connect GitHub](../identity/connect-github.md#scaleway-and-ovhcloud).
+4. `olf infra deploy` again. It keeps the address, and warns first if your names
+   do not point at it yet.
 
-Then point two DNS A records, `<base_domain>` and `*.<base_domain>`, at that
-IP. Use DNS only, with no CDN proxy in front. For a test session with no domain
-of your own, use `<ip-with-dashes>.sslip.io` (for `151.80.202.6`,
-`151-80-202-6.sslip.io`) as `base_domain`: deploy once with any public name to
-get the IP, set the profile to the `sslip.io` name and deploy again. The
-redeploy does not touch your GitHub App: before signing in, change its
-callback URL to `https://auth.<sslip-domain>/callback` in the App's GitHub
-settings, or sign-in fails on a callback mismatch.
+The LoadBalancer is billed from the first deploy until `olf infra destroy`.
 
 Certificates are issued once the names resolve. Inside the cluster, the routed
 hosts resolve to Traefik's Service through the `openlakeforge.include` key of
@@ -150,11 +144,7 @@ To solve ACME with DNS-01 through Cloudflare instead, so issuance does not
 depend on the A records, set `access.acme_dns01`: see
 [ACME DNS-01 with Cloudflare](../../reference/deployment-profile.md#acme-dns-01-with-cloudflare).
 
-**GitHub sign-in.** Published access needs `spec.identity`. The first
-`olf infra deploy` stops before the platform; run `olf infra github connect`,
-then deploy again, as in
-[Connect GitHub](../identity/connect-github.md#scaleway-and-ovhcloud). To skip
-the browser step, create the `olf-system` namespace and the OAuth Secret before
+**GitHub sign-in without a browser.** To skip step 3, create the `olf-system` namespace and the OAuth Secret before
 the deploy, as in
 [Use an OAuth App instead](../identity/connect-github.md#use-an-oauth-app-instead),
 with the kubeconfig of this deployment.

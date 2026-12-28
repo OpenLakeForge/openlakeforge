@@ -105,7 +105,12 @@ locals {
   # What Traefik routes: the contract's routes, each tagged with the access group that gates it, plus the perimeter's own
   # login callback and the API, a path on the portal's host rather than a contract route.
   ingress_routes = merge(
-    { for ref, route in merge(local.access_routes, local.static_root_routes) : ref => merge(route, { group = local.identity_enabled ? lookup(module.perimeter[0].route_group, ref, "") : "" }) },
+    {
+      for ref, route in merge(local.access_routes, local.static_root_routes) : ref => merge(route, {
+        group    = local.identity_enabled ? lookup(module.perimeter[0].route_group, ref, "") : ""
+        buffered = endswith(ref, "/query") # Trino, which pages its results and never streams
+      })
+    },
     !local.identity_enabled ? {} : {
       # The page Logout lands on: an unprotected route to the portal service (or the static pages without one), so it
       # loads with no perimeter session.
@@ -244,6 +249,9 @@ module "platform_api" {
   alerts_state_base_uri          = local.alerts_enabled ? "${local.artifact_base_uri}/${local.alerts_prefix}" : null
   alert_state_reader_secret_name = local.object_store.alert_state_reader_secret_name
   runbook_base_url               = local.runbook_base_url
+  # The collector's spool probes (ADR 0022, decision 2), read over F42.
+  log_collector_probe_url  = module.log_collector.probe_url
+  log_collector_daemon_set = module.log_collector.daemon_set
   # Service probes (ADR 0021, decision 7) for the evaluator's health reads; built from the namespace resources.
   probe_namespaces = { for name, ns in kubernetes_namespace_v1.stage : name => ns.metadata[0].name }
   # The metrics read path (ADR 0024), as the local root passes it.
@@ -257,6 +265,7 @@ module "platform_api" {
   file_buckets             = local.platform_api_file_buckets
   ops_bucket               = var.ops_bucket_name
   files_secret_name        = local.object_store.files_secret_name
+  object_store             = var.cloud_provider
   # The alert evaluator reads stage health as a service principal: its token is accepted for this ServiceAccount alone.
   service_callers = local.alerts_enabled ? {
     "alert-evaluator" = { namespace = kubernetes_namespace_v1.shared.metadata[0].name, service_account = "alert-evaluator" }

@@ -88,12 +88,8 @@ def artifact_storage_client(via: str, bucket: str, *, environ: Mapping[str, str]
     if via != "port-forward":
         raise ArtifactStoreError(f"unknown --via mode: {via!r} (expected 'port-forward' or 'direct')")
 
-    # This is the shared admin storage identity (OPENLAKEFORGE_OPS_STORAGE_*),
-    # not a stage's own OPENLAKEFORGE_STORAGE_* one: immutable project
-    # revisions (olf.infra.project_revision.REVISION_PREFIX) are published
-    # outside any stage's activations/<stage> prefix, so a stage's own
-    # narrower identity cannot reach it, and it lives only in the shared
-    # namespace, not config.namespace()'s stage-selected one.
+    # The shared admin storage identity, in the shared namespace: project revisions are published outside any
+    # `activations/<stage>` prefix, which a stage's narrower identity cannot reach.
     namespace = config.shared_namespace(environ=environ)
     service = config.env("OPENLAKEFORGE_STORAGE_S3_SERVICE_NAME", "seaweedfs-s3", environ=environ)
     remote_port = int(config.env("OPENLAKEFORGE_STORAGE_S3_SERVICE_PORT", "8333", environ=environ))

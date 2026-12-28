@@ -73,6 +73,49 @@ run "probe_role_lists_pods_and_controllers_in_each_stage_namespace_only" {
   }
 }
 
+run "the_collector_daemon_set_gets_get_on_that_one_object" {
+  command = plan
+
+  variables {
+    log_collector_daemon_set = "olf-log-collector/log-collector"
+  }
+
+  assert {
+    condition = (
+      kubernetes_role_v1.collector[0].metadata[0].namespace == "olf-log-collector"
+      && length(kubernetes_role_v1.collector[0].rule) == 1
+      && join(",", kubernetes_role_v1.collector[0].rule[0].api_groups) == "apps"
+      && join(",", kubernetes_role_v1.collector[0].rule[0].resources) == "daemonsets"
+      && join(",", kubernetes_role_v1.collector[0].rule[0].resource_names) == "log-collector"
+      && join(",", kubernetes_role_v1.collector[0].rule[0].verbs) == "get"
+    )
+    error_message = "the Role must grant get on the collector's DaemonSet and nothing else"
+  }
+
+  assert {
+    condition = (
+      kubernetes_role_binding_v1.collector[0].subject[0].name == "platform-api"
+      && kubernetes_role_binding_v1.collector[0].subject[0].namespace == "olf-system"
+      && kubernetes_role_binding_v1.collector[0].role_ref[0].name == kubernetes_role_v1.collector[0].metadata[0].name
+    )
+    error_message = "only the API's own ServiceAccount is bound to that Role"
+  }
+
+  assert {
+    condition     = jsondecode(kubernetes_config_map_v1.settings.data["settings.json"]).log_collector_daemon_set == "olf-log-collector/log-collector"
+    error_message = "the API must be told which DaemonSet it may read"
+  }
+}
+
+run "no_collector_role_without_a_daemon_set" {
+  command = plan
+
+  assert {
+    condition     = length(kubernetes_role_v1.collector) == 0 && length(kubernetes_role_binding_v1.collector) == 0
+    error_message = "without the DaemonSet no Role or RoleBinding may exist"
+  }
+}
+
 run "probe_namespaces_refuse_the_apis_own_namespace" {
   command = plan
 

@@ -24,6 +24,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
+from openlakeforge_core.maintenance import MAINTENANCE_DEFAULTS, MAINTENANCE_LAYERS, MAINTENANCE_MINIMUMS
 from openlakeforge_core.stages import StageName
 
 from olf.common import config
@@ -34,12 +35,8 @@ PROFILE_API_VERSION = "openlakeforge.io/v1beta1"
 # The previous alpha version. It is not read: `olf project migrate` rewrites it (descriptor_migration.py).
 LEGACY_PROFILE_API_VERSION = "openlakeforge.io/v1alpha1"
 PROFILE_KIND = "DeploymentProfile"
-# A profile name reaches Kubernetes as the `openlakeforge.io/profile` label
-# value on every namespace this deployment owns, and teardown discovers those
-# namespaces by selecting on it. Label values must end in an alphanumeric
-# character and cannot exceed 63 characters, so a name that only satisfies the
-# looser identifier shape would be accepted here and then fail the apply that
-# creates the namespaces.
+# A profile name becomes a Kubernetes label value that teardown selects namespaces by, so it must end in an
+# alphanumeric and be at most 63 characters, or the apply that creates the namespaces fails.
 _IDENTIFIER_PATTERN_SOURCE = r"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
 _IDENTIFIER_PATTERN = re.compile(_IDENTIFIER_PATTERN_SOURCE)
 
@@ -148,12 +145,9 @@ class DeploymentProfileError(ValueError):
     """Raised when a Deployment Profile is invalid."""
 
 
-# Object-store bucket names are `<prefix>-<stage>-<layer>` (ADR 0004) and the prefix is `metadata.name`. S3 caps a
-# bucket name at 63 characters, and so does SeaweedFS's S3 API, which serves the local and Azure buckets (Azure has
-# no Blob Storage adapter, so the 24-character storage-account limit never applies). The prefix budget is what
-# remains after the longest stage and layer, `-prod-bronze`. AWS also appends `-<suffix>` to the UAT and PROD
-# buckets, the aws-s3 module's 8-character `random_string`, because S3 names are global (ADR 0004, "AWS keeps a
-# suffix"), so its budget is 9 characters shorter.
+# Bucket names are `<prefix>-<stage>-<layer>` (ADR 0004), capped at 63 characters by S3 and SeaweedFS; the
+# prefix gets what remains after `-prod-bronze`. AWS UAT and PROD also append an 8-character `-<suffix>`
+# (ADR 0004), so its budget is 9 shorter.
 BUCKET_LAYERS = ("bronze", "silver", "gold")
 _BUCKET_NAME_LIMIT = 63
 _LONGEST_STAGE_LAYER = max(len(f"-{stage.value}-{layer}") for stage in StageName for layer in BUCKET_LAYERS)
@@ -555,6 +549,8 @@ class DeploymentProfile:
     query_engine: QueryEngine = QueryEngine.TRINO
     compute_engine: ComputeEngine = ComputeEngine.TRINO
     maintenance_engine: MaintenanceEngine = MaintenanceEngine.BERGMAN
+    # Layer to the settings the profile gives it; the job's defaults fill the rest.
+    maintenance_settings: Mapping[str, Mapping[str, int | bool]] = dataclass_field(default_factory=dict)
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
     jobs_size: Size = Size.SMALL
@@ -618,6 +614,7 @@ class DeploymentTopology:
     query_engine: QueryEngine = QueryEngine.TRINO
     compute_engine: ComputeEngine = ComputeEngine.TRINO
     maintenance_engine: MaintenanceEngine = MaintenanceEngine.BERGMAN
+    maintenance_settings: Mapping[str, Mapping[str, int | bool]] = dataclass_field(default_factory=dict)
     # The largest enabled stage's size, for the s3-cloud root's one shared Trino.
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
@@ -712,7 +709,7 @@ class DeploymentTopology:
                 "identity": None if self.identity is None else vars(self.identity),
                 "query": {"engine": self.query_engine.value, "size": self.query_size.value},
                 "compute": {"engine": self.compute_engine.value},
-                "maintenance": {"engine": self.maintenance_engine.value},
+                "maintenance": {"engine": self.maintenance_engine.value, **self.maintenance_settings},
                 "jobs": {"size": self.jobs_size.value},
                 "storage": {"size": self.storage_size.value}
                 | ({} if self.storage_class is None else {"storage_class": self.storage_class})
@@ -1179,7 +1176,7 @@ def _compute_engine(spec: Mapping[str, Any], provider: Provider, *, source: str)
 
 def _maintenance_engine(spec: Mapping[str, Any], provider: Provider, *, source: str) -> MaintenanceEngine:
     if isinstance(spec.get("maintenance"), Mapping):
-        _forbid_unexpected(spec["maintenance"], {"engine"}, where=f"{source}: spec.maintenance")
+        _forbid_unexpected(spec["maintenance"], {"engine", *MAINTENANCE_LAYERS}, where=f"{source}: spec.maintenance")
     in_pod = provider in _IN_POD_ENGINE_PROVIDERS
     default = MaintenanceEngine.BERGMAN if in_pod else MaintenanceEngine.TRINO
     engine = _engine(spec, "maintenance", MaintenanceEngine, source=source, default=default)
@@ -1190,6 +1187,26 @@ def _maintenance_engine(spec: Mapping[str, Any], provider: Provider, *, source: 
             f"{', '.join(repr(p.value) for p in _IN_POD_ENGINE_PROVIDERS)}; use 'trino'"
         )
     return engine
+
+
+def _maintenance_settings(spec: Mapping[str, Any], *, source: str) -> dict[str, dict[str, int | bool]]:
+    """What `spec.maintenance.<layer>` sets, and nothing it leaves out: the job owns the defaults."""
+    settings: dict[str, dict[str, int | bool]] = {}
+    for layer in MAINTENANCE_LAYERS:
+        document = spec.get("maintenance", {}).get(layer, {})
+        where = f"{source}: spec.maintenance.{layer}"
+        if not isinstance(document, Mapping):
+            raise DeploymentProfileError(f"{where} must be an object")
+        _forbid_unexpected(document, set(MAINTENANCE_DEFAULTS), where=where)
+        for name, value in document.items():
+            minimum = MAINTENANCE_MINIMUMS.get(name)
+            if minimum is None:
+                _bool(value, field=f"spec.maintenance.{layer}.{name}", source=source)
+            elif not isinstance(value, int) or isinstance(value, bool) or value < minimum:
+                raise DeploymentProfileError(f"{where}.{name} must be an integer of at least {minimum}")
+        if document:
+            settings[layer] = dict(document)
+    return settings
 
 
 def _size_block(document: object, *, where: str) -> Size | None:
@@ -1856,6 +1873,7 @@ def validate_deployment_profile(
         query_engine=_query_engine(spec, provider.type, preset, source=source),
         compute_engine=_compute_engine(spec, provider.type, source=source),
         maintenance_engine=_maintenance_engine(spec, provider.type, source=source),
+        maintenance_settings=_maintenance_settings(spec, source=source),
         query_size=query_size,
         storage_size=_validate_size(spec, "storage", source=source),
         jobs_size=jobs_size,
@@ -1942,6 +1960,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         query_engine=profile.query_engine,
         compute_engine=profile.compute_engine,
         maintenance_engine=profile.maintenance_engine,
+        maintenance_settings=profile.maintenance_settings,
         query_size=max((stage.query_size for stage in resolved if stage.enabled), key=list(Size).index),
         storage_size=profile.storage_size,
         jobs_size=profile.jobs_size,

@@ -55,18 +55,10 @@ class OpenMetadataClient(JsonHttpClient):
             raise OpenMetadataError(f"OpenMetadata login failed: {exc}") from exc
 
     def register_self(self, name: str, claim: str) -> None:
-        """Create the token holder's own user, as its browser sign-in would have.
+        """Create the token holder's own user: OpenMetadata does so only on browser sign-in (ADR 0021, decision 2).
 
-        OpenMetadata creates a user only on the browser SSO callback, so a
-        person who has only used the CLI is unknown to it and every request
-        fails. Self-signup (`enableSelfSignup`) lets a token create exactly
-        the user it names; `name` is the `preferred_username` OpenMetadata
-        keys users on (ADR 0021, decision 2). A 409 means it now exists.
-
-        The email is the one OpenMetadata derives from the raw `claim`: the
-        claim itself when it holds an `@`, else `<name>@<principalDomain>`
-        (SecurityUtil.findEmailFromClaims). Its own sign-in rejects a user
-        whose stored email differs ("Account already exists")."""
+        `name` is the `preferred_username`; a 409 means it exists. The email must be the one OpenMetadata derives
+        from `claim` (it, or `<name>@<principalDomain>`), else sign-in later rejects the user."""
         if "@" in claim:
             email = claim
         else:

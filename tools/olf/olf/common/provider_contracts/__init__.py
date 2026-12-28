@@ -37,9 +37,7 @@ def parse_provider_contracts(
 ) -> ProviderContracts:
     """Parse v3 provider output, rejecting unknown versions and shapes.
 
-    `distribution_root` locates `release/identity-roles.yaml` for a v3 payload;
-    it defaults to the environment's (`olf.common.config.distribution_root`).
-    """
+    `distribution_root` locates `release/identity-roles.yaml`, defaulting to the environment's."""
     schema_version = payload.get("schema_version")
     if schema_version == V3_SCHEMA_VERSION:
         return _parse_v3(payload, topology, distribution_root)

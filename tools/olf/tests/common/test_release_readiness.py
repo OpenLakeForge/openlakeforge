@@ -604,7 +604,7 @@ def test_check_actions_flags_unused_catalog_entry(tmp_path: Path) -> None:
 
 
 def test_run_release_check_passes_on_real_repo_catalog() -> None:
-    report = _readiness.run_release_check(ROOT, tag="v0.8.0")
+    report = _readiness.run_release_check(ROOT, tag="v0.9.0-beta.1")
     assert report.ok, report.render()
 
 

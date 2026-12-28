@@ -51,13 +51,7 @@ class AzureSdk:
         return str(account["id"])
 
     def _saved_subscription(self, env: Mapping[str, str] | None) -> str | None:
-        """Fall back to the subscription `olf infra auth login` saved.
-
-        `doctor()` builds its preflight environment without Terraform's
-        `ARM_SUBSCRIPTION_ID` overlay, so a caller with only saved OLF state
-        and no explicit selection still needs to resolve the right
-        subscription among several.
-        """
+        """The subscription `olf infra auth login` saved: `doctor()` runs without `ARM_SUBSCRIPTION_ID`."""
         from olf.infra.auth import selected_azure_subscription
 
         return selected_azure_subscription(env or os.environ)

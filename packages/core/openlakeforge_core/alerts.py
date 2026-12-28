@@ -27,13 +27,9 @@ PAYLOAD_SCHEMA = "openlakeforge.alert.v1"
 FINGERPRINT_VERSION = "1"
 # Unknown evaluations in a row before an unreadable Dagster becomes an incident of its own.
 UNREADABLE_THRESHOLD = 3
-# The SERVICE components that mean "Dagster could not be read". `dagster.workloads` is pod readiness, not
-# readability, so it is deliberately absent.
-# `dagster.read-api` is reported on every read, healthy or not. `dagster.pipelines` is reported only when the
-# pipeline read fails and is simply absent after a good one, so it can raise an incident but never clear one.
-# `stage_unreadable` is therefore one incident per stage, fed by both: the stage counts as unreadable while
-# either is UNKNOWN, and as readable again on the first evaluation with a non-UNKNOWN `dagster.read-api` and
-# no UNKNOWN `dagster.pipelines`.
+# The components that mean "Dagster could not be read" (`dagster.workloads` is pod readiness, not readability).
+# `dagster.pipelines` is reported only when its read fails, so it can raise `stage_unreadable` but never clear
+# it: clearing takes a non-UNKNOWN `dagster.read-api` and no UNKNOWN `dagster.pipelines`.
 DAGSTER_READ_API = "dagster.read-api"
 DAGSTER_PIPELINES = "dagster.pipelines"
 UNREADABLE_COMPONENTS = frozenset({DAGSTER_READ_API, DAGSTER_PIPELINES})

@@ -36,39 +36,13 @@ def load_provider_contracts(
     strict_state: bool = False,
     resolver: ExecutableResolver | None = None,
 ) -> dict[str, Any] | None:
-    """Read the Terraform provider_contracts output, or None before apply.
+    """Read the Terraform provider_contracts output, or None before apply. The payload is not validated here.
 
-    Returns the raw payload; validating its version belongs to
-    `parse_provider_contracts`, and it only resolves once its caller supplies
-    a `DeploymentTopology` and selects a stage (`build_contract_env`).
-
-    Only a missing executable (`ExecutableNotFoundError`) is treated as
-    "not applied yet" - matching its behaviour before the managed toolchain, where
-    `terraform` simply not being on `PATH` fell into the same `OSError`
-    branch below. A managed-toolchain provisioning failure
-    (`ToolchainError`: a bad digest, a broken download, a malformed
-    catalog) is a real operational problem, not an unapplied-state signal,
-    and must propagate rather than be silently treated as "no contracts
-    yet" - a caller that swallowed it would fall back to defaults (e.g.
-    enabling governance/analytics for what should be a slim deployment)
-    instead of failing closed.
-
-    With OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE set, the contract is read from
-    that file instead (`olf infra platform contract` writes it): a CI job deploying
-    a project revision to an applied platform has no access to the
-    platform's Terraform state. The file was named deliberately, so a
-    missing or malformed one fails closed rather than reading as "not
-    applied yet".
-
-    `strict_state` narrows "not applied" to Terraform's own "output not
-    found" answer: a state Terraform cannot read (corrupt, backend not
-    initialised) raises instead. Pre-apply callers keep the lenient default
-    because an uninitialised remote backend is exactly what they see first.
-
-    A caller that already holds a `Toolkit` passes its `resolver`, so the
-    contract read finds `terraform` exactly as the caller's own commands do.
-    Without one a resolver is built from `environ`, and a scoped `environ`
-    that omits `OLF_TOOLCHAIN_MODE` selects managed provisioning.
+    Only a missing `terraform` executable reads as "not applied": a `ToolchainError` propagates, so callers
+    fail closed. OPENLAKEFORGE_PROVIDER_CONTRACTS_FILE, when set, is read instead and must be valid.
+    `strict_state` also raises on a state Terraform cannot read; pre-apply callers keep it off, as an
+    uninitialised remote backend is what they see first. Without `resolver`, an `environ` lacking
+    `OLF_TOOLCHAIN_MODE` selects managed provisioning.
     """
     base_environ = environ if environ is not None else os.environ
     # Scoped provider envs drop ambient variables, so fall back to the process

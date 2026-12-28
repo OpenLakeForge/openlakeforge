@@ -179,6 +179,7 @@ def _probe(request: Request, stage: str, now: datetime) -> tuple[IntegrationStat
         log_archive_base_uri=archive.base_uri if archive else None,
         log_archive_namespace=archive.namespace if archive else None,
         spool_probe_url=settings.log_collector_probe_url,
+        collector_daemon_set=settings.log_collector_daemon_set,
         quality_sync_summary_uri=settings.quality_sync_summaries.get(stage),
     )
     try:

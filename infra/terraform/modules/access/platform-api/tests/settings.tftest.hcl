@@ -328,6 +328,29 @@ run "a_runbook_base_with_a_fragment_is_refused" {
 }
 
 # The read-only root filesystem leaves the governed-context reads a scratch directory, and only that one.
+run "the_object_store_reaches_the_settings" {
+  command = plan
+
+  variables {
+    object_store = "scaleway"
+  }
+
+  assert {
+    condition     = jsondecode(kubernetes_config_map_v1.settings.data["settings.json"]).object_store == "scaleway"
+    error_message = "object_store must reach settings.json"
+  }
+}
+
+run "an_unknown_object_store_is_refused" {
+  command = plan
+
+  variables {
+    object_store = "floppy"
+  }
+
+  expect_failures = [var.object_store]
+}
+
 run "the_read_only_pod_has_a_bounded_writable_tmp" {
   command = plan
 

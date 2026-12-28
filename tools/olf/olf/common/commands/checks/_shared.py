@@ -59,14 +59,9 @@ def _uv_pip_install(*, target: Path, requirements: list[str], cwd: Path) -> None
 
 
 def _distribution_root_for(root: Path) -> Path:
-    """Resolve the distribution root to validate/import alongside `root`.
+    """The distribution root to validate alongside `root`.
 
-    An explicit `--repo-root` can point at a complete, separate checkout —
-    one with its own `infra/terraform` — and that checkout's own Terraform,
-    Helm, schema, and `openlakeforge_runtime` must be what gets checked, not the executing
-    `olf`'s. Only an installed-project-shaped root (`lakehouse_code/` only,
-    no `infra/terraform` of its own) falls back to the runtime payload.
-    """
+    A `--repo-root` with its own `infra/terraform` is checked against its own files, not the executing `olf`'s."""
     from olf.common.distribution import runtime_layout
 
     if (root / "infra" / "terraform").is_dir():

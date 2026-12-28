@@ -170,7 +170,7 @@ run "no_probe_without_an_image" {
   command = plan
 
   assert {
-    condition     = length(kubernetes_daemon_set_v1.collector.spec[0].template[0].spec[0].container) == 1 && length(kubernetes_service_v1.probe) == 0 && output.probe_url == null
+    condition     = length(kubernetes_daemon_set_v1.collector.spec[0].template[0].spec[0].container) == 1 && length(kubernetes_service_v1.probe) == 0 && output.probe_url == null && output.daemon_set == null
     error_message = "without probe_image the pod holds the collector only"
   }
 }
@@ -218,7 +218,7 @@ run "the_probe_is_bounded_and_reads_the_spool_read_only" {
   }
 
   assert {
-    condition     = kubernetes_service_v1.probe[0].spec[0].cluster_ip == "None" && kubernetes_service_v1.probe[0].spec[0].publish_not_ready_addresses == true && output.probe_url == "http://log-collector-probe.olf-system.svc:2021"
+    condition     = kubernetes_service_v1.probe[0].spec[0].cluster_ip == "None" && kubernetes_service_v1.probe[0].spec[0].publish_not_ready_addresses == true && output.probe_url == "http://log-collector-probe.olf-system.svc:2021" && output.daemon_set == "olf-system/log-collector"
     error_message = "the probe Service is headless and publishes not-ready pods, so every collector pod with an address is asked"
   }
 }

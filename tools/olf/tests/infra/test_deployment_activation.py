@@ -134,15 +134,40 @@ class _Helm:
 
 
 class _Kubectl:
-    """A stage namespace holding no source bindings, and the pull Secrets a test adds."""
+    """A stage namespace holding the release's code servers, no source bindings, and the pull Secrets a test adds.
 
-    def __init__(self) -> None:
+    A code server runs what Helm last installed, unless a test edits it by hand (`live_images`) or deletes it.
+    """
+
+    def __init__(self, helm: _Helm) -> None:
+        self.helm = helm
+        self.live_images: dict[tuple[str, str], str | None] = {}  # None: the Deployment was deleted
+        self.fails_deployment_read = False
         self.secrets: dict[str, dict] = {}
         self.account_secrets: list[str] = []
         self.nodes: list[dict[str, str]] = []  # each node's status.allocatable
         self.node_reads = 0
 
+    def _deployments(self, namespace: str) -> list[dict]:
+        items = []
+        for deployment in (self.helm.installed.get(namespace) or {}).get("deployments") or []:
+            image = deployment["image"]
+            running = self.live_images.get((namespace, deployment["name"]), f"{image['repository']}@{image['digest']}")
+            if running is not None:
+                container = {"name": "dagster-user-deployments", "image": running}
+                items.append(
+                    {
+                        "metadata": {"labels": {"deployment": deployment["name"]}},
+                        "spec": {"template": {"spec": {"containers": [container]}}},
+                    }
+                )
+        return items
+
     def get(self, kind, *, name=None, namespace=None, output=None, **kwargs):
+        if kind == "deployments":
+            if self.fails_deployment_read:
+                return SimpleNamespace(ok=False, stdout="", stderr="connection refused")
+            return SimpleNamespace(ok=True, stdout=json.dumps({"items": self._deployments(namespace)}))
         if kind == "nodes":
             self.node_reads += 1
             items = [{"status": {"allocatable": allocatable}} for allocatable in self.nodes]
@@ -219,7 +244,7 @@ class _Provider:
             "OLF_DISTRIBUTION_ROOT": str(context.paths.distribution_root),
             "KUBECONFIG": str(context.paths.kubeconfig_path),
         }
-        self.tools = SimpleNamespace(helm=helm, kubectl=kubectl or _Kubectl())
+        self.tools = SimpleNamespace(helm=helm, kubectl=kubectl or _Kubectl(helm))
         self.config = SimpleNamespace(
             charts={"dagster": SimpleNamespace(package_path=Path("unused.tgz"))},
             paths=context.paths,
@@ -248,7 +273,7 @@ def harness(external_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPa
     project_revision.publish(store, manifest, spec)
 
     helm = _Helm()
-    kubectl = _Kubectl()
+    kubectl = _Kubectl(helm)
     webserver = _install_webserver(monkeypatch, helm)
     catalog_calls: list[str] = []
 
@@ -571,6 +596,14 @@ def test_an_operator_can_still_require_the_gold_tables_at_activation(
     assert harness.environ_seen == ["false"]
 
 
+def test_redeploying_the_active_revision_repairs_a_hand_edited_image(harness) -> None:
+    first = harness.deploy("dev")
+    harness.kubectl.live_images[("olf-dev", "openlakeforge-dagster")] = "busybox:1.28"
+
+    assert harness.deploy("dev") == first
+    assert [namespace for namespace, _ in harness.helm.rollouts] == ["olf-dev", "olf-dev"]
+
+
 def test_reapplying_the_active_revision_changes_nothing(harness) -> None:
     first = harness.deploy("dev")
     second = harness.deploy("dev")
@@ -610,6 +643,27 @@ def test_changing_only_an_engine_rolls_the_stage_out_again(
     harness.deploy("dev")
 
     assert len(harness.helm.rollouts) == 2 and engine() == after.value
+
+
+def test_the_pods_get_the_maintenance_settings_of_the_profile_and_new_ones_roll_them_out(
+    harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def settings() -> list[dict]:
+        env = harness.helm.rollouts[-1][1]["deployments"][0]["env"]
+        return [json.loads(entry["value"]) for entry in env if entry["name"] == "OPENLAKEFORGE_MAINTENANCE_SETTINGS"]
+
+    harness.deploy("dev")
+    assert settings() == []
+    local = DeploymentContext.local
+    chosen = {"gold": {"older_than_days": 30}}
+
+    def with_settings(**kwargs) -> DeploymentContext:
+        return local(**{**kwargs, "topology": replace(kwargs["topology"], maintenance_settings=chosen)})
+
+    monkeypatch.setattr(DeploymentContext, "local", with_settings)
+    harness.deploy("dev")
+
+    assert len(harness.helm.rollouts) == 2 and settings() == [chosen]
 
 
 def test_the_pods_get_the_size_catalog_and_a_new_stage_size_rolls_them_out_again(
@@ -719,6 +773,37 @@ def test_a_rollback_restores_the_job_sizes_the_previous_release_ran(harness, mon
         harness.deploy("dev")
 
     assert catalog()["default"] == "small"
+
+
+def test_a_rollback_restores_the_maintenance_settings_the_previous_release_ran(
+    harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else a failed deploy could leave the weekly run expiring snapshots the running profile promises to keep."""
+    local = DeploymentContext.local
+
+    def deploy_keeping(days: int) -> None:
+        settings = {"gold": {"older_than_days": days}}
+        monkeypatch.setattr(
+            DeploymentContext,
+            "local",
+            lambda **kwargs: local(
+                **{**kwargs, "topology": replace(kwargs["topology"], maintenance_settings=settings)}
+            ),
+        )
+        harness.deploy("dev")
+
+    deploy_keeping(30)
+    monkeypatch.setattr(
+        activation_module,
+        "commit_active",
+        lambda *a, **k: (_ for _ in ()).throw(project_activation.ProjectActivationError("pointer write failed")),
+    )
+
+    with pytest.raises(project_activation.ProjectActivationError):
+        deploy_keeping(7)
+
+    env = harness.helm.installed["olf-dev"]["deployments"][0]["env"]
+    assert {"name": "OPENLAKEFORGE_MAINTENANCE_SETTINGS", "value": '{"gold": {"older_than_days": 30}}'} in env
 
 
 def test_the_same_revision_on_a_newer_distribution_is_rolled_out_again(
@@ -1125,6 +1210,7 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     "OPENLAKEFORGE_STAGE": "activation",
     "OPENLAKEFORGE_COMPUTE_ENGINE": "activation",
     "OPENLAKEFORGE_MAINTENANCE_ENGINE": "activation",
+    "OPENLAKEFORGE_MAINTENANCE_SETTINGS": "activation",
     "OPENLAKEFORGE_JOB_SIZES": "activation",
     "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": "activation",
     # openlakeforge_runtime.k8s_log_archive runs in its own CronJob (`_archive_env`).
@@ -2008,7 +2094,7 @@ def test_every_project_code_pod_pulls_with_the_secret(harness) -> None:
 
 
 def test_docker_hub_credentials_match_a_docker_io_image() -> None:
-    kubectl = _Kubectl()
+    kubectl = _Kubectl(_Helm())
     kubectl.secrets["hub-pull"] = _pull_secret("https://index.docker.io/v1/")
     context = SimpleNamespace(paths=SimpleNamespace(kubeconfig_path=None), kube_context="kind-test")
     provider = SimpleNamespace(tools=SimpleNamespace(kubectl=kubectl), context=context, env={})

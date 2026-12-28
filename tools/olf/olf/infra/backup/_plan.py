@@ -52,6 +52,8 @@ def plan_from_contract(
     stages = sorted(contracts.stages.values(), key=lambda stage: stage.name.value)
     governed = bool(contracts.governed_stages)
     dex = (shared.get("identity") or {}).get("adapter") == "dex"
+    access = shared.get("access") or {}
+    ingress = access.get("implementation") == "access.ingress"
 
     databases = [POLARIS_DATABASE]
     databases += [(f"dagster_{stage.name.value}",) * 2 for stage in stages]
@@ -71,7 +73,8 @@ def plan_from_contract(
             credentials += [c for c in (stage.processing, stage.deployer, stage.catalog) if c]
         secrets += [(credential.namespace, credential.secret) for credential in credentials]
     secrets += [(stage.namespace, "superset-credentials") for stage in contracts.analytics_stages.values()]
-    if provider in ("local", "onprem"):  # the s3-cloud root creates no such user
+    # The platform API makes this user, and it is deployed only with published access. The s3-cloud root makes none.
+    if ingress and provider in ("local", "onprem"):
         for name, analytics in sorted(contracts.analytics_stages.items(), key=lambda item: item[0].value):
             secrets += [
                 (shared_namespace, f"{SUPERSET_USER_SOURCE_PREFIX}{name.value}"),
@@ -88,8 +91,7 @@ def plan_from_contract(
     # users ran `olf infra access trust`, so a new CA after a restore would break every browser. Otherwise
     # nothing outside the cluster trusts it and the pods mount it by path: it is disposable, and a restore or
     # rebuild keeps the platform's own CA (ADR 0013 decision 9).
-    access = shared.get("access") or {}
-    if access.get("implementation") == "access.ingress" and (access.get("tls") or access.get("issuer")) == "local-ca":
+    if ingress and (access.get("tls") or access.get("issuer")) == "local-ca":
         secrets.append((shared_namespace, LOCAL_CA_SECRET))
 
     return BackupPlan(

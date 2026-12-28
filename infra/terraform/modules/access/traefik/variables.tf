@@ -33,7 +33,7 @@ variable "base_values_file" {
 }
 
 variable "routes" {
-  description = "Routes keyed by contract ref: the host, the wildcard tls_host covering it, the backend Service in its namespace, the path prefix it answers, and the access group whose middlewares gate it (empty: none)."
+  description = "Routes keyed by contract ref: the host, the wildcard tls_host covering it, the backend Service in its namespace, the path prefix it answers, the access group whose middlewares gate it (empty: none), and whether Traefik buffers its requests and responses (never for a route that streams or uses WebSockets)."
   type = map(object({
     host         = string
     tls_host     = string
@@ -42,6 +42,7 @@ variable "routes" {
     service_port = number
     path         = optional(string, "/")
     group        = optional(string, "")
+    buffered     = optional(bool, false)
   }))
 }
 
@@ -61,6 +62,12 @@ variable "kind_node_placement" {
   description = "Whether Traefik keeps the base values' kind placement (ingress-ready node selector, control-plane toleration). False lets it schedule on any worker."
   type        = bool
   default     = true
+}
+
+variable "node_hostnames" {
+  description = "The kubernetes.io/hostname labels of the nodes Traefik may run on: the ones the base domain points at. Empty lets it schedule on any worker."
+  type        = list(string)
+  default     = []
 }
 
 variable "route_tls" {

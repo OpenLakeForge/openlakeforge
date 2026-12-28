@@ -80,19 +80,10 @@ class MetadataReconciler:
         raise OpenMetadataError(f"OpenMetadata did not become reachable: {last_error}")
 
     def require_stage_scoped(self, fqn: str, entity: str) -> None:
-        """Reject an entity FQN that lies outside this stage's database root.
+        """Reject an entity FQN outside this stage's database root (`<service>.lakehouse_<stage>`).
 
-        One OpenMetadata deployment represents every governed stage, and the
-        only thing separating their catalog entities is the
-        `<service>.lakehouse_<stage>` database root. The schemas and
-        tables a deploy seeds arrive on their own environment channel
-        (OPENLAKEFORGE_CATALOG_{SILVER,GOLD}_SCHEMA_FQNS_JSON), which
-        `build_contract_env` leaves alone once it is set; one left behind by
-        an earlier stage would otherwise seed that stage's catalog while this
-        deploy reports the stage it was asked for. Check them against the
-        root the config derives from the selected catalog database,
-        so reconciling one stage never writes over another stage's entities.
-        """
+        One OpenMetadata serves every stage, and the seeded schema and table FQNs come from environment variables
+        that an earlier stage may have left behind."""
         root = self.config.catalog_database_fqn
         if fqn == root or fqn.startswith(f"{root}."):
             return
@@ -386,20 +377,10 @@ class MetadataReconciler:
         self._ensured_schema_fqns.add(schema_fqn)
 
     def ensure_table(self, schema_fqn: str, name: str, tags: Sequence[str] = ()) -> None:
-        """Register a table the stage's pipelines write, before their lineage arrives.
+        """Register a table the stage's pipelines write, so tags and asset links exist before its lineage (ADR 0007).
 
-        OpenMetadata 2.1 creates the tables an OpenLineage edge names, but not
-        a table on no edge (a model that reads no table), and the tags and
-        asset links this deploy writes need the table before its pipeline runs
-        (a live run without registration lost both, ADR 0007 History). The
-        crawl adopts the entity by FQN and fills in its columns. POST, not
-        PUT: an upsert with no columns would delete the ones the ingestion
-        found, so an existing table (409) is left alone, and is only read first
-        so a deploy that changes nothing writes nothing. The marker and the
-        product's `tags` are the only fields patched onto a table this deploy
-        did not create. The schema is scoped to the current stage, so the tags
-        never reach another stage's tables.
-        """
+        POST, not PUT: an upsert with no columns would delete the ones ingestion found, so an existing table is left
+        alone, apart from the marker and `tags` patched on."""
         self.require_stage_scoped(schema_fqn, "table")
         self.reconcile(
             "tables",

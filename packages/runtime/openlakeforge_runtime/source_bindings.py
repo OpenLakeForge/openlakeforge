@@ -40,12 +40,9 @@ def source_binding_env(sources: Iterable[Source]) -> list[dict[str, Any]]:
 
 
 def source_binding_tags(sources: Iterable[Source]) -> dict[str, str]:
-    """The job tag that puts the sources' bindings on the job's run pod only.
+    """The job tag that puts the sources' bindings on the job's run pod only, never on the code server.
 
-    The code-location server never receives them. Steps of one run share its
-    pod, though, so every loader in a job sees every source binding the job
-    carries; per-step isolation would need a pod per step.
-    """
+    Steps share that pod, so every loader in a job sees every binding the job carries."""
     env = source_binding_env(sources)
     if not env:
         return {}

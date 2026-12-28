@@ -303,13 +303,8 @@ def _apply_provider_contracts(env: _Env, stage: StageContract) -> None:
     emit("OPENLAKEFORGE_LOG_BASE_URI", f"{stage_uri}/logs")
     emit("OPENLAKEFORGE_RUN_ARTIFACT_BASE_URI", f"{stage_uri}/run-artifacts")
     emit("OPENLAKEFORGE_ARTIFACT_LOCAL_UPLOAD_ACCESS_MODE", ops_storage.get("local_upload_access_mode", "direct"))
-    # The shared admin storage identity - distinct from
-    # OPENLAKEFORGE_STORAGE_* (that stage's own, narrower identity): olf
-    # publishes immutable project revisions to project/revisions/... at the
-    # ops bucket root, outside any stage's activations/<stage> prefix, so it
-    # needs the admin identity's own
-    # Secret, read from the shared namespace (see
-    # artifact_store.artifact_storage_client).
+    # The shared admin storage identity, not the stage's: revisions are published at the ops bucket root,
+    # outside `activations/<stage>` (see artifact_store.artifact_storage_client).
     emit("OPENLAKEFORGE_OPS_STORAGE_CREDENTIALS_SECRET_NAME", ops_storage.get("credentials_secret_name"))
     emit("OPENLAKEFORGE_OPS_STORAGE_ACCESS_KEY_ID_KEY", ops_storage.get("access_key_id_key"))
     emit("OPENLAKEFORGE_OPS_STORAGE_SECRET_ACCESS_KEY_KEY", ops_storage.get("secret_access_key_key"))
@@ -433,35 +428,15 @@ def build_contract_env(
         env.set("OPENLAKEFORGE_CATALOG_FLOE_CLIENT_SECRET_KEY", "")
 
     if native_v3:
-        # env.default() (used for these four names in _apply_default_contract_env)
-        # only fills an unset-or-empty value: the first default pass above already
-        # pinned POLARIS_WAREHOUSE etc. to the OPENLAKEFORGE_CATALOG_* dev defaults
-        # before the stage's real values were applied, so an intermediate default
-        # pass leaves them stale. env.set() here re-derives all four from the
-        # now-fully-resolved (including the is_glue normalization above, which
-        # blanks OPENLAKEFORGE_CATALOG_TOKEN_URI/OAUTH_SCOPE) stage values,
-        # unconditionally overriding any caller-set value — unlike the four
-        # OPENLAKEFORGE_* names that honor caller set-ness (see module
-        # docstring), these compatibility aliases always mirror the resolved
-        # stage. This must run after the is_glue block: reading
-        # OPENLAKEFORGE_CATALOG_TOKEN_URI/OAUTH_SCOPE before Glue normalization
-        # blanks them would leave POLARIS_TOKEN_URI/OAUTH_SCOPE pinned to the
-        # local Polaris defaults for a Glue stage.
+        # The first default pass pinned these four aliases to dev defaults, and env.default() will not move them, so
+        # set them unconditionally: unlike the OPENLAKEFORGE_* names they ignore caller values. Must follow the
+        # is_glue block, which blanks TOKEN_URI and OAUTH_SCOPE.
         env.set("POLARIS_REST_URI", env.get("OPENLAKEFORGE_CATALOG_REST_URI"))
         env.set("POLARIS_TOKEN_URI", env.get("OPENLAKEFORGE_CATALOG_TOKEN_URI"))
         env.set("POLARIS_WAREHOUSE", env.get("OPENLAKEFORGE_CATALOG_WAREHOUSE"))
         env.set("POLARIS_OAUTH_SCOPE", env.get("OPENLAKEFORGE_CATALOG_OAUTH_SCOPE"))
-        # Same staleness as the POLARIS_* aliases above, for the non-aws_s3
-        # branch's AWS_ENDPOINT_URL_S3/AWS_S3_FORCE_PATH_STYLE: the first
-        # default pass already pinned them from the generic local endpoint
-        # default before the stage's real storage.endpoint/path_style_access
-        # applied, and env.default() (used for both names below) will not
-        # move an already-set value. A stage with a non-default endpoint
-        # would otherwise leave consumers like openlakeforge_runtime/bronze_csv.py connecting
-        # to the wrong SeaweedFS host or using the wrong addressing style.
-        # The storage.aws_s3 block above already re-derives both correctly
-        # (unconditional unset/default run after the resolved implementation
-        # is known), so this only needs to cover the non-aws_s3 case.
+        # Same staleness for AWS_ENDPOINT_URL_S3 and path style: without this a stage with a non-default endpoint
+        # reaches the wrong SeaweedFS host. The storage.aws_s3 block above already handles its own case.
         if env.get("OPENLAKEFORGE_STORAGE_IMPLEMENTATION") != "storage.aws_s3":
             env.set("AWS_ENDPOINT_URL_S3", env.get("OPENLAKEFORGE_STORAGE_ENDPOINT"))
             env.set("AWS_S3_FORCE_PATH_STYLE", env.get("OPENLAKEFORGE_STORAGE_PATH_STYLE_ACCESS"))
@@ -488,18 +463,8 @@ def build_contract_env(
         env.set("OPENLAKEFORGE_CATALOG_SILVER_SCHEMA_FQNS_JSON", default_silver_fqns)
     if env.get("OPENLAKEFORGE_CATALOG_GOLD_SCHEMA_FQNS_JSON") == "":
         env.set("OPENLAKEFORGE_CATALOG_GOLD_SCHEMA_FQNS_JSON", default_gold_fqns)
-    # The Terraform contract's own namespace JSON fields (emitted above, from
-    # `catalog.{catalog,silver,gold}_namespaces`) describe *logical*
-    # namespaces and carry no namespace_prefix - Terraform has no notion of
-    # this account's shared-default-catalog workaround. They are therefore
-    # never actually empty by this point (unlike `_apply_default_contract_
-    # env`'s early bootstrap defaults), so an empty-check here would never
-    # fire and the bare, unprefixed names would reach
-    # `olf infra catalog sync-namespaces`, colliding a Glue stage's
-    # database with every other Glue stage's identically-named one (and
-    # Glue would deny access to the physical, prefixed database that
-    # actually exists). Override unconditionally for Glue; keep the
-    # empty-check as a fallback default for every other provider.
+    # The contract's namespace JSON is logical and unprefixed, so it is never empty here: override it for Glue,
+    # or `olf infra catalog sync-namespaces` collides every Glue stage's databases.
     if is_glue or env.get("OPENLAKEFORGE_CATALOG_NAMESPACES_JSON") == "":
         env.set(
             "OPENLAKEFORGE_CATALOG_NAMESPACES_JSON",
@@ -521,13 +486,8 @@ def build_contract_env(
             "OPENLAKEFORGE_CATALOG_GOLD_NAMESPACES_JSON",
             json.dumps(schema_fqn_physical.gold_namespaces, separators=(",", ":")),
         )
-    # A Gold model's schema is its product folder's bare name (e.g.
-    # "order_revenue_gold", from openlakeforge_dbt's generate_schema_name),
-    # fixed when the project-code image is built - the image is
-    # provider/stage-agnostic ("one image digest deploys to every stage"),
-    # so it cannot know this account's shared-catalog namespace_prefix.
-    # The macro and the dbt sources prepend it at dbt-invoke time instead,
-    # reading this runtime-only env var with `env_var(...)`.
+    # Gold schema names are fixed in the stage-agnostic image, so AWS's catalog prefix is read at dbt run time
+    # from this variable.
     env.set("OPENLAKEFORGE_CATALOG_SCHEMA_PREFIX", f"{catalog_name}_" if is_glue else "")
     if not om_catalog_service_user_set:
         env.set("OPENMETADATA_CATALOG_SERVICE", catalog_om_service_name)

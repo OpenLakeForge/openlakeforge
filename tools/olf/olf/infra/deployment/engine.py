@@ -96,12 +96,8 @@ class DeploymentProvider(Protocol):
     # provider, and the contract stopped describing what callers actually use.
     tools: Toolkit
 
-    # Read-only, because every adapter resolves these rather than storing
-    # them settably: `context` and `config` are properties over the config an
-    # adapter is built from, and `env` is a cached overlay a cloud adapter
-    # cannot even compute until the foundation outputs are read. Declared as
-    # settable variables, no adapter satisfies this Protocol at all -- which
-    # `engine`'s own place on the mypy baseline had been hiding.
+    # Read-only properties: adapters cannot set these (a cloud `env` needs the foundation outputs first), so
+    # settable attributes would leave no adapter satisfying this Protocol.
     @property
     def context(self) -> DeploymentContext: ...
     @property
@@ -249,14 +245,9 @@ class DeploymentEngine:
         require_vended_storage_in_profile(topology)
 
     def _require_runnable_project(self) -> None:
-        """Fail before a dynamic-artifact deploy mutates infrastructure.
+        """Fail before a dynamic-artifact deploy mutates anything.
 
-        Static foundation/platform phases intentionally remain descriptor-free
-        under ADR 0002, so only ARTIFACTS (and the ALL sequence that contains
-        it) needs a runnable project. Reported here rather than deep inside an
-        artifact step so an `olf init --empty` project is told what it is
-        missing before anything is applied.
-        """
+        Only ARTIFACTS (and ALL) needs a runnable project; foundation and platform stay descriptor-free (ADR 0002)."""
         reason = project_not_runnable_reason(self.provider.context.paths.repo_root)
         if reason is not None:
             raise DeploymentPreconditionError(f"project is not runnable: {reason}")

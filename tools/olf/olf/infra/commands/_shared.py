@@ -231,18 +231,10 @@ def deployment_context_for_profile(
 
 
 def resolve_kubeconfig_path(env: str, default: Path) -> Path:
-    """Mirror `olf.infra.stage_run.configure_kubeconfig`'s override precedence.
+    """The per-provider kubeconfig override order, as in `olf.infra.stage_run.configure_kubeconfig`.
 
-    This command exports `KUBECONFIG` via `applied_contract_environment`
-    before `e2e.run()` (and thus its `configure_kubeconfig`) ever runs -
-    if it only consulted the bare `KUBECONFIG` env var here, it would shadow
-    the documented per-provider override (`AWS_KUBECONFIG_PATH`/
-    `AZURE_KUBECONFIG_PATH`) with the plain default path before it
-    gets a chance to fall back to it. `default` is the resolved
-    `DeploymentContext`'s own kubeconfig path - the same one `olf infra deploy`
-    wrote to, so an installed distribution's `olf infra e2e run` finds it without
-    the caller having to set `KUBECONFIG` by hand.
-    """
+    This command exports `KUBECONFIG` first, so reading only that variable would shadow
+    `AWS_KUBECONFIG_PATH`/`AZURE_KUBECONFIG_PATH`. `default` is the path `olf infra deploy` wrote."""
     provider_override = config.env(f"{env.upper()}_KUBECONFIG_PATH")
     configured = config.env("KUBECONFIG") or provider_override
     if configured:
@@ -251,15 +243,9 @@ def resolve_kubeconfig_path(env: str, default: Path) -> Path:
 
 
 def default_kube_context(env: str, foundation_state_path: Path | None = None) -> str:
-    """Mirror `olf.infra.stage_run`'s own per-environment `KUBE_CONTEXT` fallback.
+    """The same `KUBE_CONTEXT` fallback as `olf.infra.stage_run`.
 
-    Must match exactly: this value is what `e2e.run()` would derive on its
-    own from `os.environ.get("KUBE_CONTEXT", ...)` if that variable were
-    left unset - but `applied_contract_environment` always sets
-    `KUBE_CONTEXT` in `os.environ` (even to a resolved default), so it has
-    to resolve the same fallback here to avoid exporting an empty string
-    for `aws-e2e`/`azure-e2e`, which don't set `KUBE_CONTEXT` themselves.
-    """
+    It must match: `applied_contract_environment` always sets the variable, so an empty value would be exported."""
     from olf.infra.stage_run import ENVIRONMENTS
 
     return ENVIRONMENTS[env].default_context(os.environ, foundation_state_path)

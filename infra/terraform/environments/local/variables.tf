@@ -348,6 +348,12 @@ variable "access_base_domain" {
   default     = null
 }
 
+variable "access_addresses" {
+  description = "The addresses access_base_domain resolves to on the operator's machine, on a cluster olf did not create. Traefik runs on the node that has one of them; when none does (a load balancer in front), on any worker."
+  type        = list(string)
+  default     = []
+}
+
 variable "access_portal_enabled" {
   description = "Deployment Profile spec.access.portal.enabled: deploy the portal at the base domain. false serves bare signed-out and root pages from a static server instead, and the access-denied page and alert notifications drop their portal link. Ignored without spec.access."
   type        = bool

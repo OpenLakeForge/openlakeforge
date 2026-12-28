@@ -93,7 +93,7 @@ spec:
 | `project` | object | no | absent: the public example image | Your project's source repository and image registry. |
 | `query` | object | no | `engine: trino`, `size: small` | What answers SQL, and its default size for every stage. |
 | `compute` | object | no | `engine: trino` | What builds the Gold dbt models, chosen apart from `query`. |
-| `maintenance` | object | no | `engine: bergman`; `trino` on `aws` and `azure` | [What maintains](#specmaintenanceengine) the Silver and Gold tables. |
+| `maintenance` | object | no | `engine: bergman`; `trino` on `aws` and `azure` | [What maintains](#specmaintenanceengine) the Silver and Gold tables, and [how](#specmaintenancesilver-and-specmaintenancegold) for each layer. |
 | `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem) and a `storage_class` for its volumes. |
 | `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#specclusterkubernetes_version) and the [API access list](#specclusterapi_access_cidrs). |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
@@ -538,6 +538,33 @@ spec:
   maintenance:
     engine: trino
 ```
+
+### `spec.maintenance.silver` and `spec.maintenance.gold`
+
+How the same job maintains each layer, on every stage. Leave a field out to
+keep its default.
+
+| Field | Default | Smallest | Meaning |
+| --- | --- | --- | --- |
+| `older_than_days` | `7` | `7` | A snapshot expires only when older than this and outside `retain_last`. |
+| `retain_last` | `10` | `10` | The newest snapshots always kept. |
+| `orphan_delay_days` | `7` | `7` | Unreferenced files younger than this are kept. Keep it longer than your longest Floe Job or dbt run. |
+| `compact` | `false` | | [Rewrite small files](../architecture/floe-validation.md#compaction) first. |
+
+```yaml
+spec:
+  maintenance:
+    silver:
+      compact: true
+    gold:
+      older_than_days: 30
+```
+
+Expiring a snapshot ends time travel to it: see
+[what stays readable](../architecture/floe-validation.md#time-travel-after-maintenance).
+After a change, run `olf project deploy` for each stage. The weekly schedule and
+`olf infra maintenance run` then use the new values. Run config given in the
+Dagster UI wins for that run, on every layer it maintains.
 
 ### `spec.query` and `spec.storage`
 
@@ -1053,7 +1080,7 @@ Without it there is no ingress at all.
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `base_domain` | string | `olf.localhost` | Lowercase DNS name with at least one dot. Every service host is `<service>.<base_domain>` or `<service>-<stage>.<base_domain>`, and the portal is served at the base domain itself. |
-| `tls` | `none`, `local-ca`, `external` or `acme` | `none` on `local` and on a `*.localhost` base domain, `acme` on `scaleway` and `ovhcloud` with a public one, `local-ca` elsewhere | Who terminates TLS for the routes. `none` serves plain HTTP and is valid only on `local`, `scaleway` or `ovhcloud` with a `*.localhost` base domain. On `scaleway` and `ovhcloud` nothing is published: `olf infra forward` forwards Traefik on `127.0.0.1:80` and the stack answers at `http://<base_domain>` (binding port 80 needs root or `net.ipv4.ip_unprivileged_port_start=80`), and any other `tls` on a `*.localhost` base domain is refused. `acme` (only `scaleway` and `ovhcloud`, only with a public `base_domain`, and then the only value they accept) publishes Traefik behind a LoadBalancer and gets one Let's Encrypt HTTP-01 certificate per host, so DNS for `<base_domain>` and every route host (`auth.`, `oauth2.`, `dagster-<stage>.` and so on) must already point at the LoadBalancer. On `ovhcloud` the LoadBalancer has a public IP and no DNS name, so after the first apply shows that IP (`kubectl -n olf-system get svc traefik`), create A records to it for `<base_domain>` and `*.<base_domain>`; certificates are issued once DNS resolves. On `ovhcloud`, pods resolve those names to Traefik's Service through the `openlakeforge.include` key of `kube-system/coredns-custom`, so the HTTP-01 self check does not hairpin through the LoadBalancer. It requires `acme_email` and `spec.identity`. `local-ca` signs the routes with a CA the platform creates; it is for evaluation, because every browser must trust that CA (`olf infra access trust`). `external` means your own proxy, tunnel or load balancer terminates HTTPS in front of OpenLakeForge: Traefik serves HTTP and every generated URL, callback and cookie is `https://`; it needs a `base_domain` that does not end in `.localhost`. `issuer` was the v1alpha1 name of this field and is rejected in v1beta1. cert-manager and the CA are deployed with every value, for the CA ConfigMap the pods mount; with `none` the CA is not backed up (ADR 0013 D9). |
+| `tls` | `none`, `local-ca`, `external` or `acme` | `none` on `local` and on a `*.localhost` base domain, `acme` on `scaleway` and `ovhcloud` with a public one, `local-ca` elsewhere | Who terminates TLS for the routes. `none` serves plain HTTP and is valid only on `local`, `scaleway` or `ovhcloud` with a `*.localhost` base domain. On `scaleway` and `ovhcloud` nothing is published: `olf infra forward` forwards Traefik on `127.0.0.1:80` and the stack answers at `http://<base_domain>` (binding port 80 needs root or `net.ipv4.ip_unprivileged_port_start=80`), and any other `tls` on a `*.localhost` base domain is refused. `acme` (only `scaleway` and `ovhcloud`, only with a public `base_domain`, and then the only value they accept) publishes Traefik behind a LoadBalancer and gets one Let's Encrypt HTTP-01 certificate per host, so DNS for `<base_domain>` and every route host (`auth.`, `oauth2.`, `dagster-<stage>.` and so on) must already point at the LoadBalancer. The first `olf infra deploy` creates the LoadBalancer before the platform and prints its public address: create A records to it for `<base_domain>` and `*.<base_domain>`; certificates are issued once DNS resolves. On `ovhcloud`, pods resolve those names to Traefik's Service through the `openlakeforge.include` key of `kube-system/coredns-custom`, so the HTTP-01 self check does not hairpin through the LoadBalancer. It requires `acme_email` and `spec.identity`. `local-ca` signs the routes with a CA the platform creates; it is for evaluation, because every browser must trust that CA (`olf infra access trust`). `external` means your own proxy, tunnel or load balancer terminates HTTPS in front of OpenLakeForge: Traefik serves HTTP and every generated URL, callback and cookie is `https://`; it needs a `base_domain` that does not end in `.localhost`. `issuer` was the v1alpha1 name of this field and is rejected in v1beta1. cert-manager and the CA are deployed with every value, for the CA ConfigMap the pods mount; with `none` the CA is not backed up (ADR 0013 D9). |
 | `acme_email` | email address | none | The Let's Encrypt account contact. Required with `tls: acme`, refused with any other `tls`. |
 | `acme_dns01` | object | none (HTTP-01) | Solve ACME with DNS-01 through Cloudflare; only with `tls: acme`. See [ACME DNS-01 with Cloudflare](#acme-dns-01-with-cloudflare). |
 | `trusted_proxies` | list of CIDR blocks | none | Required with `tls: external`, refused with any other `tls`. The address range your proxy connects to Traefik from; only those peers' `X-Forwarded-Proto` and `X-Forwarded-Host` are believed, and a request from anywhere else is handled as plain HTTP whatever headers it carries. `0.0.0.0/0` and `::/0` are refused. |
@@ -1170,6 +1197,7 @@ public client and has no Secret.
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
 | Trino maintenance needs a Trino | `spec.maintenance.engine` is `trino` on a stack that [deploys none](#specqueryengine-and-speccomputeengine), or `bergman` on `aws` or `azure`. |
+| Maintenance keeps a minimum | `spec.maintenance.silver` or `gold` sets a field below its [smallest value](#specmaintenancesilver-and-specmaintenancegold), or holds another field. |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
 | Account is for three clouds | `spec.provider.account` is set with any `type` but `scaleway`, `ovhcloud` or `azure`, or holds a key other than `project_id` (`scaleway`), `service` (`ovhcloud`) or `resource_group` and `create_resource_group` (`azure`, where `resource_group` is required). |
 | Tags are for four clouds | `spec.provider.tags` is set with `type: local` or `onprem`, is empty, or holds a key or value outside the [rule above](#cloud-tags), or a value that is not a string. |

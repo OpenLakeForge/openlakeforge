@@ -221,7 +221,9 @@ def file_capabilities(request: Request) -> FileCapabilities:
         for stage in settings.stages
         if stage in settings.file_buckets and matrix.allows("list_buckets", role, stage)
     ]
-    return FileCapabilities(stages=stages, max_upload_bytes=settings.files_max_upload_bytes)
+    return FileCapabilities(
+        stages=stages, max_upload_bytes=settings.files_max_upload_bytes, object_store=settings.object_store
+    )
 
 
 def list_buckets(request: Request, stage: str) -> Buckets:

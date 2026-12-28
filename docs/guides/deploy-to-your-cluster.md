@@ -167,9 +167,15 @@ spec:
 - `base_domain` must not end in `.localhost`. `tls` defaults to `local-ca`;
   `external` is refused on on-prem
   ([`spec.access`](../reference/deployment-profile.md#specaccess)).
-- Point DNS A records for `<base_domain>` and `*.<base_domain>` at the IP of
-  the node that runs Traefik (see it with `kubectl -n olf-system get pods -o
-  wide`). If Traefik moves to another node, the IP changes.
+- Before you deploy, point DNS A records for `<base_domain>` and
+  `*.<base_domain>` at the IP of one node. With no domain of your own, use
+  `<ip-with-dashes>.sslip.io` (`10-20-0-13.sslip.io` for `10.20.0.13`), for test
+  sessions only. `olf` runs Traefik on the node whose address your machine
+  resolves the name to. To use another node, change the records and run
+  `olf infra deploy` again.
+- If the name leads to a load balancer in front of the nodes, Traefik runs on any
+  worker. Do not point the name at a tainted node, such as a dedicated control
+  plane: Traefik cannot run there.
 - `olf` leaves your cluster DNS alone, so the cluster must resolve the same
   names: pods use them to reach the sign-in service.
 - The names are `<base_domain>` (the portal), `auth.`, `oauth2.`,

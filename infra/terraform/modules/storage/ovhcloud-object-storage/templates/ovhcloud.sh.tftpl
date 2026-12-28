@@ -9,6 +9,12 @@ ${policies}
 POLICIES
 )
 
+# The lifecycle configuration of each bucket by name.
+lifecycles=$(cat <<'LIFECYCLES'
+${lifecycles}
+LIFECYCLES
+)
+
 # OAuth2 client credentials of the operator's IAM service account, read from the environment the pod got through a
 # Secret reference. The body goes through a pipe, so neither value is on a command line.
 login() {
@@ -82,6 +88,22 @@ mint() {
   echo "Minted a key for $1"
 }
 
+# Replaces the bucket's lifecycle rules. The key needs no lifecycle action in its policy, because it owns the bucket
+# (seen live 2026-12-28). A stack works without the rules, so a refusal is a warning and never fails the deploy.
+set_lifecycle() {
+  rules=$(printf %s "$lifecycles" | jq -c --arg b "$1" '.[$b]')
+  tries=0
+  until s3api put-bucket-lifecycle-configuration --bucket "$1" --lifecycle-configuration "$rules" >/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 5 ]; then
+      echo "WARNING: no lifecycle rules on bucket $1: its unfinished uploads and archived logs are kept" >&2
+      return 0
+    fi
+    sleep 3
+  done
+  echo "Set the lifecycle rules of bucket $1"
+}
+
 # The buckets are made with the platform identity's key, the first identity's, read back from its Secret. A bucket is
 # created when missing and never deleted. The policy and key may take a moment to apply.
 finish() {
@@ -93,15 +115,16 @@ finish() {
   for bucket in ${buckets}; do
     if s3api head-bucket --bucket "$bucket" >/dev/null 2>&1; then
       echo "Bucket $bucket exists"
-      continue
+    else
+      tries=0
+      until s3api create-bucket --bucket "$bucket" --create-bucket-configuration "LocationConstraint=${region}" >/dev/null; do
+        tries=$((tries + 1))
+        [ "$tries" -lt 10 ] || fail "Bucket $bucket was not created"
+        sleep 3
+      done
+      echo "Created bucket $bucket"
     fi
-    tries=0
-    until s3api create-bucket --bucket "$bucket" --create-bucket-configuration "LocationConstraint=${region}" >/dev/null; do
-      tries=$((tries + 1))
-      [ "$tries" -lt 10 ] || fail "Bucket $bucket was not created"
-      sleep 3
-    done
-    echo "Created bucket $bucket"
+    set_lifecycle "$bucket"
   done
   unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 }

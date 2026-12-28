@@ -159,10 +159,7 @@ def _check_entry(entry: object, *, id_field: str, where: str, fields: set[str]) 
 
 
 def resolve_product(domain: Mapping[str, Any], product: Mapping[str, Any]) -> dict[str, Any]:
-    """The product with `owner`, `experts` and `classification` inherited from its domain unless it sets them.
-
-    `tier`, `lifecycle` and `type` do not inherit: a domain is not a tier.
-    """
+    """The product with `owner`, `experts` and `classification` inherited from its domain unless it sets them."""
     inherited = {field: domain[field] for field in _INHERITED if field in domain and field not in product}
     return {**inherited, **product}
 

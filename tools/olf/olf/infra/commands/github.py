@@ -24,7 +24,7 @@ def connect(
 ) -> None:
     """Create the GitHub App for spec.identity.github in your browser and store it as the Secret
     `oauth_app_secret_ref` names, on the local cluster or, for Scaleway and OVHcloud, the one the foundation made.
-    Re-running registers a new App and replaces the Secret; delete the old App yourself.
+    Re-running registers a new App, replaces the Secret and restarts Dex; delete the old App yourself.
     """
     from olf.infra import github_app
 
@@ -40,6 +40,7 @@ def connect(
         if provider_traits(context.provider).cloud:
             context, env = github_app.cloud_kube_target(context)
         github_app.connect_github(context, no_browser=no_browser, env=env)
+        github_app.restart_running_dex(context, env)
     except (github_app.GitHubConnectError, DeploymentError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     log.info(f"Next: olf infra deploy --provider {context.provider.value}")

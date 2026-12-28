@@ -222,7 +222,7 @@ run "ovhcloud_plans_its_own_store_with_the_mapped_region" {
 
   assert {
     condition     = !output.provider_contracts.shared.observability.logs.archive.retention_supported
-    error_message = "nothing expires the archive on OVHcloud"
+    error_message = "the archive retention on OVHcloud is not promised before a live deployment has shown it"
   }
 
   assert {
@@ -307,6 +307,19 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
   }
 
   assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).object_store == "scaleway"
+    error_message = "the portal names the provider's own object store"
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).log_collector_probe_url == "http://log-collector-probe.olf-log-collector.svc:2021"
+      && jsondecode(module.platform_api[0].settings_json).log_collector_daemon_set == "olf-log-collector/log-collector"
+    )
+    error_message = "the API is told where the collector's probes are and which DaemonSet it may read"
+  }
+
+  assert {
     condition = (
       length(module.traefik) == 1 && length(module.portal) == 1 && length(module.platform_api) == 1
       && endswith(local.traefik_values_file, "/values/cloud/traefik-unpublished.yaml")
@@ -347,6 +360,11 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
       && !contains(keys(output.provider_contracts.shared.access.routes), "stage/prod/reporting")
     )
     error_message = "stage services at <service>-<stage>.<base_domain>, the one shared Trino under its contract ref shared/query, the portal on the base domain, no Superset where analytics is off"
+  }
+
+  assert {
+    condition     = [for ref, route in local.ingress_routes : ref if try(route.buffered, false)] == ["shared/query"]
+    error_message = "Traefik buffers Trino's route and no other: the rest may stream"
   }
 }
 
@@ -1079,6 +1097,7 @@ run "ovhcloud_published_access_plans_the_same_load_balancer_acme_and_dex" {
     access_tls                = "acme"
     access_acme_email         = "ops@example.com"
     identity_issuer           = "github"
+    platform_api_image        = "platform-api:test"
   }
 
   override_data {
@@ -1097,6 +1116,11 @@ run "ovhcloud_published_access_plans_the_same_load_balancer_acme_and_dex" {
         }
       }
     }
+  }
+
+  assert {
+    condition     = jsondecode(module.platform_api[0].settings_json).object_store == "ovhcloud"
+    error_message = "the portal names the provider's own object store"
   }
 
   assert {

@@ -125,13 +125,8 @@ def build_resolver(
     elif env.get("OPENLAKEFORGE_REPO_ROOT"):
         catalog_path = Path(env["OPENLAKEFORGE_REPO_ROOT"]).resolve() / "release" / "component-catalog.yaml"
     else:
-        # No scoped environment to inherit from: this is a top-level command
-        # (`olf infra doctor`, `olf infra e2e run`, a bare contract read) rather than a
-        # child of `olf infra deploy`, which exports OLF_DISTRIBUTION_ROOT via
-        # `DeploymentContext.command_env`. Resolving relative to the current
-        # directory sent an installed user's default (managed) toolchain
-        # lookup to `./release/component-catalog.yaml`, so every managed tool
-        # failed with "release catalog not found" in their own project folder.
+        # No scoped environment here (a top-level command): resolving from the current directory would not find the
+        # release catalog in an installed user's project folder.
         from olf.common.distribution import DistributionError, runtime_layout
 
         try:

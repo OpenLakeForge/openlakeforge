@@ -45,6 +45,7 @@ from openlakeforge_core.job_profiles import (
     load_job_profiles,
     product_job_name,
 )
+from openlakeforge_core.maintenance import MAINTENANCE_DEFAULTS, MAINTENANCE_LAYERS, MAINTENANCE_SETTINGS_ENV
 from openlakeforge_core.run_usage import DBT_OP_SUFFIX
 
 from openlakeforge_runtime import gold_maintenance, iceberg_maintenance
@@ -391,9 +392,7 @@ def _job_sizes() -> dict[str, JobSize]:
 def _job_size(job: str) -> JobSize | None:
     """The job's size from `jobs.yml`, else the stage's `spec.jobs.size`.
 
-    A job `jobs.yml` leaves out is still sized explicitly: with no resources of its own, its run pod would take the code
-    server's request, which `includeConfigInLaunchedRuns` puts over the run launcher's.
-    """
+    An unsized run pod would take the code server's request (`includeConfigInLaunchedRuns`)."""
     catalog = _size_catalog()
     return _job_sizes().get(job) or (catalog.sizes[catalog.default] if catalog else None)
 
@@ -482,16 +481,16 @@ def build_silver_definitions() -> Definitions:
     )
 
 
-_LAYERS = ("silver", "gold")
+# A setting left out here comes from the layer's `spec.maintenance` in the Deployment Profile, then from the default.
 # The orphan delay must outlast the longest Floe Job and dbt run, since a younger unreferenced file may be an in-flight
 # write's.
 _MAINTENANCE_CONFIG = {
     "dry_run": Field(bool, default_value=False),
-    "layers": Field([str], default_value=list(_LAYERS)),
-    "compact": Field(bool, default_value=False),
-    "older_than_days": Field(int, default_value=gold_maintenance.MIN_RETENTION_DAYS),
-    "retain_last": Field(int, default_value=gold_maintenance.MIN_RETAINED_SNAPSHOTS),
-    "orphan_delay_days": Field(int, default_value=gold_maintenance.MIN_RETENTION_DAYS),
+    "layers": Field([str], default_value=list(MAINTENANCE_LAYERS)),
+    "compact": Field(bool, is_required=False),
+    "older_than_days": Field(int, is_required=False),
+    "retain_last": Field(int, is_required=False),
+    "orphan_delay_days": Field(int, is_required=False),
 }
 
 
@@ -504,11 +503,14 @@ def _silver_schemas() -> list[str]:
 @op(config_schema=_MAINTENANCE_CONFIG)
 def maintain_iceberg(context) -> None:
     config = context.op_config
-    layers = [layer for layer in _LAYERS if layer in config["layers"]]
-    if not layers or set(config["layers"]) - set(_LAYERS):
+    layers = [layer for layer in MAINTENANCE_LAYERS if layer in config["layers"]]
+    if not layers or set(config["layers"]) - set(MAINTENANCE_LAYERS):
         raise Failure(f"layers must name silver, gold or both, not {config['layers']}")
-    settings = {key: value for key, value in config.items() if key != "layers"}
-    gold_maintenance.check_retention(config["older_than_days"], config["retain_last"], config["orphan_delay_days"])
+    profile = json.loads(os.environ.get(MAINTENANCE_SETTINGS_ENV) or "{}")
+    by_hand = {key: value for key, value in config.items() if key != "layers"}
+    settings = {layer: {**MAINTENANCE_DEFAULTS, **profile.get(layer, {}), **by_hand} for layer in layers}
+    for layer in layers:
+        gold_maintenance.check_retention(settings[layer])
     engine = gold_maintenance.maintenance_engine()
 
     def log(message: str, fields: dict) -> None:
@@ -517,8 +519,10 @@ def maintain_iceberg(context) -> None:
     def maintain(layer: str) -> list[dict]:
         schemas = _silver_schemas() if layer == "silver" else gold_maintenance.gold_schemas(_GOLD_ROOT)
         if engine == "bergman":
-            return iceberg_maintenance.maintain_tables(gold_maintenance.open_catalog(), schemas, log=log, **settings)
-        return gold_maintenance.maintain_tables(gold_maintenance.connect(), schemas, log=log, **settings)
+            return iceberg_maintenance.maintain_tables(
+                gold_maintenance.open_catalog(), schemas, log=log, **settings[layer]
+            )
+        return gold_maintenance.maintain_tables(gold_maintenance.connect(), schemas, log=log, **settings[layer])
 
     results: list[dict] = []
     for layer in layers:
@@ -541,7 +545,7 @@ def maintain_iceberg(context) -> None:
         },
     }
     log("Maintained Iceberg tables", summary)
-    metadata = {**summary, "results": MetadataValue.json(results)}
+    metadata = {**summary, "settings": MetadataValue.json(settings), "results": MetadataValue.json(results)}
     if failed:
         # A failed step has no output to carry the metadata.
         raise Failure(f"Iceberg maintenance failed for {len(failed)} of {len(results)} tables; rerun is safe", metadata)

@@ -84,13 +84,9 @@ _TLS_MODES = frozenset(_TLS_MODE_BY_PROFILE_TLS.values())
 # an ingress has no backend to send a route to.
 _NON_SERVICE_BINDINGS = frozenset({"foundation", "kubernetes_platform", "secrets", "access", "observability"})
 
-# The role model's grants are keyed by route service name, so only services a
-# route can publish to users can carry one; identity is the login surface and
-# is never behind the perimeter, and the portal is the post-login landing page
-# every authenticated user reaches, so it is never role-gated either.
-# `query_api` is the query service's /v1 path, routed at the ingress under its
-# own floor without a contract route of its own (ADR 0019): one host per
-# service still holds.
+# Only services a route publishes to users can carry a role grant; identity is the login surface and every
+# authenticated user reaches the portal. `query_api` is the query service's /v1 path, routed under its own
+# floor without a contract route (ADR 0019).
 _GRANTABLE_SERVICES = (_USER_FACING_SERVICES - {"identity", "portal"}) | {"query_api"}
 IDENTITY_ROLES_PATH = "release/identity-roles.yaml"
 
@@ -757,12 +753,8 @@ def _parse_stage_catalog(
             raise ProviderContractError(
                 f"stages.{name.value}.catalog.glue_rest_warehouse must match its own Glue catalog ID"
             )
-        # No per-stage Glue catalog name to validate here: this account's
-        # Glue service refuses to create one (confirmed against the AWS API,
-        # not just this module's config), so every stage's glue_catalog_id
-        # is the account's one shared default catalog - the canonical-name
-        # check just above (catalog_name == "lakehouse_<stage>") is what
-        # keeps each stage's *database* names collision-free within it.
+        # No per-stage Glue catalog to validate: this account's Glue refuses to create one, so stages share the
+        # default id and the `catalog_name` check above keeps their database names apart.
     elif "service_ref" not in catalog:
         raise ProviderContractError(f"stages.{name.value}.catalog.service_ref is required for a Polaris catalog")
     if "service_ref" in catalog:
@@ -832,13 +824,8 @@ def _parse_stage_orchestration(value: object, *, name: StageName) -> Mapping[str
         stage=name,
         path="endpoints/orchestration",
     )
-    # Every enabled stage runs its own Dagster instance regardless of
-    # governance, so this deterministic root name lives on orchestration,
-    # not gated behind the governance block below. A future OpenMetadata
-    # bootstrap loops over the governed subset of `stages` and needs each
-    # one's pipeline-service root without re-deriving it from the stage name.
-    # Optional because a persisted v3 contract from before this field (same
-    # backward-compat rationale as _model._LEGACY_CODE_LOCATIONS) has none.
+    # Every stage runs its own Dagster, governed or not, so this name lives on orchestration. Optional because a
+    # persisted v3 contract may predate it.
     if "pipeline_service_name" in orchestration:
         expected_pipeline_service = f"dagster_{name.value}"
         if orchestration["pipeline_service_name"] != expected_pipeline_service:
@@ -1143,14 +1130,8 @@ def _parse_v3(
                 raise ProviderContractError(f"storage location {uri!r} is shared between stages")
             if uri:
                 storage_uris.add(uri)
-        # A Glue-provider catalog's physical_id is the account's one shared
-        # default catalog (this account's Glue service refuses to create a
-        # custom catalog per stage) - every stage's is identical by design,
-        # so uniqueness has to be checked against (physical_id, catalog_name)
-        # instead: two stages genuinely collide only if they'd also share
-        # their database-name prefix. A Polaris catalog's physical_id is
-        # already unique per stage, so this pair is strictly stronger there
-        # too, not a relaxation.
+        # Glue stages all share the account's default physical_id, so uniqueness is on (physical_id, catalog_name):
+        # two stages collide only if they would share a database-name prefix. Stricter than needed for Polaris.
         catalog_identity = (stage.catalog["physical_id"], stage.catalog["catalog_name"])
         if catalog_identity in catalog_ids:
             raise ProviderContractError(f"catalog identity {catalog_identity!r} is shared between stages")

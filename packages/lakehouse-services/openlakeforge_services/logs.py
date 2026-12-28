@@ -181,11 +181,7 @@ def _logfmt_level(text: str) -> str | None:
 
 
 def message_of(line: ArchivedLogLine) -> str:
-    """The text a search reads: the message, without the kubelet timestamp a v1 line opens with.
-
-    So a v1 copy of a v2 line matches exactly when the v2 record does, and a search for a date matches no line
-    by its timestamp. An archive error record has no message.
-    """
+    """The text a search reads: the message without the kubelet timestamp of a v1 line, so v1 and v2 match alike."""
     text = line.line or ""
     if line.source == "v1" and line.timestamp is not None:
         return text.removeprefix(line.timestamp).removeprefix(" ")

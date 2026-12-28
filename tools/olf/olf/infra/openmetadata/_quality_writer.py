@@ -26,18 +26,9 @@ ROLE = "OlfQualityWriterRole"
 JWT_KEY = "OPENMETADATA_QUALITY_WRITER_JWT"
 _UPSERT = (200, 201)
 
-# Exactly what the publisher's calls (openlakeforge_services.quality_publisher.QualityCatalog) are authorized
-# against on 2.1.2:
-# - GET tables/name/{fqn}?fields=columns: VIEW_BASIC on the table (TableResource maps `columns` to it).
-# - PUT testDefinitions: CREATE on the definition, or EDIT_ALL once it exists (EntityResource.createOrUpdate).
-# - PUT testCases: a new case needs CREATE_TESTS on the table or CREATE on the case; an existing one EDIT_TESTS on the
-#   table, or CREATE or EDIT_ALL on the case (TestCaseWriteAuthRequests).
-# - POST testCaseResults/{fqn}: EDIT_TESTS on the table or EDIT_ALL on the case; GET: VIEW_TESTS on the table or
-#   VIEW_ALL on the case. There is no testCaseResult resource to grant.
-# The table-side grants are chosen over CREATE and EDIT_ALL on the case, which would reach every case on the server;
-# EDIT_TESTS also covers the results. VIEW_TESTS is chosen
-# over VIEW_ALL on the case, which would also match ViewTestCaseFailedRowsSample, the failed rows a case may hold.
-# The table's test suite is created by the server with the first case, so no testSuite grant is needed.
+# Exactly what openlakeforge_services.quality_publisher.QualityCatalog is authorized against on 2.1.2.
+# Table-side grants, because CREATE and EDIT_ALL on the case reach every case on the server, and VIEW_ALL
+# there would also expose failed rows. The server creates the test suite, so it needs no grant.
 RULES: tuple[dict[str, Any], ...] = (
     {
         "name": "QualityWriter-Tables",

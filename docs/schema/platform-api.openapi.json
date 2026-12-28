@@ -841,6 +841,24 @@
             "title": "Max Upload Bytes",
             "type": "integer"
           },
+          "object_store": {
+            "anyOf": [
+              {
+                "enum": [
+                  "seaweedfs",
+                  "s3_compatible",
+                  "scaleway",
+                  "ovhcloud",
+                  "aws"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Store"
+          },
           "stages": {
             "items": {
               "$ref": "#/components/schemas/FileStageCapability"
@@ -851,7 +869,8 @@
         },
         "required": [
           "stages",
-          "max_upload_bytes"
+          "max_upload_bytes",
+          "object_store"
         ],
         "title": "FileCapabilities",
         "type": "object"

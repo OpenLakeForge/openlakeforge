@@ -1,6 +1,6 @@
 """Iceberg maintenance proof: a dry run, then a real run, of the job that maintains Silver and Gold.
 
-The job keeps its retention defaults (7 days, 10 snapshots), and refuses less, so a freshly deployed stack has
+The job refuses to keep less than 7 days or 10 snapshots, so a freshly deployed stack has
 nothing old enough to expire: on kind the real run proves the job works with the stage's credentials and changes
 nothing it must not, not that deletion happens.
 """
@@ -38,9 +38,9 @@ def check_iceberg_maintenance(cfg: E2EConfig) -> None:
         # The last real run is the rerun an interrupted job relies on: it must find nothing left to do.
         for dry_run, rerun in _RUNS:
             # Bergman leaves a partition alone until its newest file is an hour old, so there compacting a fresh
-            # stack must change nothing. Trino would rewrite at once.
+            # stack must change nothing. Trino would rewrite at once, so the profile's own `compact` is overridden too.
             compact = rerun and engine == "bergman"
-            run_id, metadata = run_job(cfg, client, {"dry_run": dry_run, **({"compact": True} if compact else {})})
+            run_id, metadata = run_job(cfg, client, {"dry_run": dry_run, "compact": compact})
             if metadata.get("engine") != engine:
                 raise E2EError(
                     f"{JOB} run {run_id} used {metadata.get('engine')!r}, "
@@ -140,7 +140,8 @@ def check_result(
     """Every table was maintained without error; return the dry run's per-table candidates.
 
     A dry run removes nothing. A real run removes at most the snapshots the dry run counted past the window, an upper
-    bound, and exactly those it reports, where the engine counts them (Trino does not).
+    bound, and exactly those it reports, where the engine counts them (Trino does not). Merging a table's manifests
+    adds one.
     """
     results = {(result.get("schema"), result.get("table")): result for result in metadata.get("results") or []}
     changed = [
@@ -160,6 +161,8 @@ def check_result(
             counted[key] = int(result["expired_snapshots"])
             floor = snapshots
         else:
+            if "manifests_after" in result:
+                snapshots += 1
             floor = max(1, snapshots - past_window.get(key, 0))
         if not floor <= remaining <= snapshots or (not dry_run and expired not in (None, snapshots - remaining)):
             raise E2EError(

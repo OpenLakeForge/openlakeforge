@@ -66,13 +66,9 @@ def _toolchain_mode_item(tools: Toolkit) -> DoctorItem:
 
 
 def project_not_runnable_reason(project_root: Path) -> str | None:
-    """Return why `project_root` cannot run a dynamic-artifact deploy, or None.
+    """Why `project_root` cannot run a dynamic-artifact deploy, or None.
 
-    A project is runnable once its descriptors load strictly: an
-    `olf init --empty` project only becomes runnable after `olf source new`
-    and `olf product new`. Unreadable or malformed descriptors are reported
-    the same way rather than raised, because both callers -- `olf infra doctor` and
-    the deploy precondition -- exist to explain the problem."""
+    Bad descriptors are returned, not raised: `olf infra doctor` and the deploy precondition explain them."""
     try:
         load_lakehouse_inventory(project_root)
     except (LakehouseDescriptorError, yaml.YAMLError, OSError) as exc:

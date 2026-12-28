@@ -57,9 +57,7 @@ def _exact(names: Sequence[str]) -> list[str]:
 def physical_schema(environ: Mapping[str, str], target: ProfilingTarget) -> str:
     """The schema Trino lists the product's Gold tables under: the deployed mapping's, else the logical name.
 
-    On AWS Glue the physical schema carries the catalog name as a prefix, which the contract's
-    `OPENLAKEFORGE_CATALOG_GOLD_SCHEMA_FQNS_JSON` records as `<service>.<database>.<schema>` per product.
-    """
+    AWS Glue prefixes the physical schema with the catalog name."""
     fqn = (schema_map("OPENLAKEFORGE_CATALOG_GOLD_SCHEMA_FQNS_JSON", environ) or {}).get(target.product)
     return fqn.rsplit(".", 1)[-1].strip('"') if fqn else target.schema
 

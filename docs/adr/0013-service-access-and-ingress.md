@@ -72,7 +72,9 @@ certificate), and its one wildcard certificate is Traefik's default, so stage
 with no certificate, and believes forwarded headers only from
 `spec.access.trusted_proxies` (required then, refused otherwise, never
 `0.0.0.0/0`). Routes are standard `Ingress` objects, one per namespace and floor
-(ADR 0014 D3).
+(ADR 0014 D3), plus one for that floor's Trino routes, which Traefik buffers so
+that it cannot cut an answer short; no other route is buffered, because some
+stream. One of them all carries the certificate's issuer.
 [Mechanics](../architecture/identity/identity-perimeter-and-adapter.md#the-perimeter).
 Enforced by: `infra/terraform/modules/access/traefik`,
 `infra/terraform/modules/access/cert-manager`,
@@ -176,3 +178,5 @@ HTTPS says `tls: local-ca`, as the conformance profile does.
   with `tls: acme`.
 - 2026-12-21 (#1949): D7: the portal is optional; a static server serves its two
   pages when it is off.
+- 2026-12-28 (#1366): D6: Trino's routes are buffered, on an `Ingress` of their
+  own.

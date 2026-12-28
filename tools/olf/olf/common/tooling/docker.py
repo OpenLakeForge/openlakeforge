@@ -41,13 +41,9 @@ def _unix_socket_connectable(path: Path) -> bool:
 
 
 def _is_reachable_unix_endpoint(endpoint: str) -> bool:
-    """Whether a `unix://` endpoint's socket actually accepts a connection.
+    """Whether a `unix://` socket accepts a connection; other schemes are trusted.
 
-    Non-unix schemes (tcp://, npipe://, ssh://) are trusted without validation -
-    remote/Windows engines are out of scope here. Catches the failure
-    mode of a stale Docker Desktop socket at the default endpoint that
-    `docker context inspect` still reports, even though nothing listens on it.
-    """
+    `docker context inspect` can still report a stale Docker Desktop socket."""
     if not endpoint.startswith("unix://"):
         return True
     return _unix_socket_connectable(Path(endpoint.removeprefix("unix://")))
@@ -81,15 +77,9 @@ def _probe_colima_socket(*, env: Mapping[str, str] | None) -> str | None:
 
 
 def ambient_registry_env(env: Mapping[str, str]) -> dict[str, str]:
-    """Swap OpenLakeForge's scoped Docker config for the caller's own.
+    """Swap the scoped `DOCKER_CONFIG` for the caller's own.
 
-    A provider's command environment points `DOCKER_CONFIG` at an OLF-owned
-    directory so build state stays isolated, and the only credentials ever
-    written there are a provider registry login. An image in a private GHCR or
-    Docker Hub repository -- the registry the local workflow documents -- is
-    reachable only with what the developer's own `docker login` wrote, so any
-    operation against a registry OLF does not own has to use their config.
-    """
+    The scoped one holds only provider registry logins; a private image elsewhere needs the developer's."""
     merged = dict(env)
     ambient = os.environ.get("DOCKER_CONFIG")
     if ambient:
@@ -193,22 +183,10 @@ class Docker:
         return self._run(args, env=env).stdout.strip()
 
     def resolve_current_engine_endpoint(self, *, env: Mapping[str, str] | None = None) -> str | None:
-        """Resolve `.Endpoints.docker.Host` for the currently selected context.
+        """The current context's `.Endpoints.docker.Host`, or None when Docker is absent or unusable (never raises).
 
-        Returns None (rather than raising) when Docker isn't usable, mirroring
-        the shell helper's `command -v docker &>/dev/null` guard plus `|| true`
-        fallback — callers keep any explicit DOCKER_HOST override in that
-        case. This must tolerate Docker being entirely absent (not just a
-        failing command), since Docker-independent operations (status,
-        platform/foundation teardown) also resolve a command environment.
-
-        When the resolved endpoint isn't actually reachable - a stale
-        Docker Desktop socket surviving under a scoped, context-less
-        DOCKER_CONFIG on a Colima-only host - probes Colima's on-disk socket
-        convention rather than handing the caller a dead endpoint. Falls back
-        to the original (possibly unreachable) result when the probe can't
-        disambiguate, so an already-correct non-Colima setup is never touched.
-        """
+        Docker-independent commands resolve an environment too. A dead endpoint falls back to a Colima socket
+        probe, and is returned unchanged when the probe cannot decide."""
         try:
             current = self.context_show(env=env)
             endpoint = self.context_inspect(current, format_template="{{.Endpoints.docker.Host}}", env=env) or None

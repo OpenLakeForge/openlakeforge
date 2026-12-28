@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import re
+import socket
 import tarfile
 from pathlib import Path
 
@@ -593,16 +594,17 @@ def _deployment_state(
     }
 
 
-def test_an_instance_left_with_a_null_identity_is_found_with_its_import_id() -> None:
-    found = platform.null_identity_instances(_deployment_state(_NULL_IDENTITY, tainted=True))
+def test_a_null_identity_is_dropped_and_the_rest_of_the_entry_is_kept() -> None:
+    state = _deployment_state(_NULL_IDENTITY, tainted=True)
+    state["resources"][0]["instances"][0]["identity_schema_version"] = 1
 
-    assert found == [platform.NullIdentityInstance(f"{_PORTAL}[0]", "olf-system/portal", tainted=True)]
+    assert platform.drop_null_identities(state) == [f"{_PORTAL}[0]"]
+    # Still tainted, so the next apply replaces the Deployment that never rolled out and waits for it again.
+    assert state == _deployment_state(None, tainted=True)
 
 
 def test_a_string_index_key_is_quoted_in_the_address() -> None:
-    found = platform.null_identity_instances(_deployment_state(_NULL_IDENTITY, index_key="dev"))
-
-    assert found[0].address == f'{_PORTAL}["dev"]'
+    assert platform.drop_null_identities(_deployment_state(_NULL_IDENTITY, index_key="dev")) == [f'{_PORTAL}["dev"]']
 
 
 @pytest.mark.parametrize(
@@ -610,28 +612,10 @@ def test_a_string_index_key_is_quoted_in_the_address() -> None:
     [None, {"api_version": "apps/v1", "kind": "Deployment", "name": "portal", "namespace": "olf-system"}],
 )
 def test_a_stored_or_absent_identity_is_left_alone(identity: dict | None) -> None:
-    assert platform.null_identity_instances(_deployment_state(identity)) == []
+    state = _deployment_state(identity)
 
-
-def test_a_helm_release_is_left_alone_because_its_import_id_is_not_its_stored_id() -> None:
-    assert platform.null_identity_instances(_deployment_state(_NULL_IDENTITY, kind="helm_release")) == []
-
-
-class _StateRunner(_PlatformScriptedRunner):
-    """`state rm` empties the state file; `import` fails with `import_error` when it is set."""
-
-    def __init__(self, state_path: Path, *, import_error: str = "") -> None:
-        super().__init__(namespace_exists=False, seaweedfs_in_state=True)
-        self._state_path, self._import_error = state_path, import_error
-
-    def run(self, command, **kwargs):  # type: ignore[override]
-        argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
-        if argv[0] == "terraform" and argv[2:4] == ["state", "rm"]:
-            self._state_path.write_text('{"resources": []}')
-        if argv[0] == "terraform" and "import" in argv and self._import_error:
-            self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
-            raise CommandExecutionError(argv, 1, stderr=self._import_error)
-        return super().run(command, **kwargs)
+    assert platform.drop_null_identities(state) == []
+    assert state == _deployment_state(identity)
 
 
 def _with_platform_state(tmp_path: Path, state: dict) -> LocalDeploymentConfig:
@@ -643,61 +627,25 @@ def _with_platform_state(tmp_path: Path, state: dict) -> LocalDeploymentConfig:
     return config
 
 
-def _terraform_calls(runner: RecordingRunner) -> list[list[str]]:
-    return [c.argv for c in runner.calls if c.argv[0] == "terraform"]
+def test_platform_up_repairs_a_null_identity_before_applying(tmp_path: Path) -> None:
+    config = _with_platform_state(tmp_path, {**_deployment_state(_NULL_IDENTITY, tainted=True), "serial": 4})
+    seen: list[dict] = []
 
-
-def test_platform_up_reimports_a_null_identity_instance_before_applying(tmp_path: Path) -> None:
-    config = _with_platform_state(tmp_path, _deployment_state(_NULL_IDENTITY, index_key=None))
-    runner = _StateRunner(config.paths.platform_state_path)
-
-    platform.platform_up(config, _toolkit(runner), env={})
-
-    terraform = _terraform_calls(runner)
-    removed = next(i for i, argv in enumerate(terraform) if argv[2:4] == ["state", "rm"] and _PORTAL in argv)
-    imported = next(
-        i for i, argv in enumerate(terraform) if "import" in argv and argv[-2:] == [_PORTAL, "olf-system/portal"]
-    )
-    applied = max(i for i, argv in enumerate(terraform) if "apply" in argv)
-    assert removed < imported < applied
-    assert not any("taint" in argv for argv in terraform)
-
-
-def test_the_kubernetes_backend_reads_the_state_through_terraform_and_still_reimports(tmp_path: Path) -> None:
-    from dataclasses import replace
-
-    from olf.common.profile import Preset, legacy_single_stage_topology
-
-    topology = replace(
-        legacy_single_stage_topology(provider=Provider.ONPREM, preset=Preset.SLIM, cluster_context="k3d-x"),
-        state_namespace="olf-state",
-    )
-    config = LocalDeploymentConfig.from_environment(
-        {}, context=DeploymentContext.onprem(repo_root=tmp_path, topology=topology)
-    )
-    assert not config.paths.platform_state_path.exists()
-    pulled = json.dumps(_deployment_state(_NULL_IDENTITY, index_key=None))
-
-    class _PullRunner(_PlatformScriptedRunner):
+    class _ApplyRunner(_PlatformScriptedRunner):
         def run(self, command, **kwargs):  # type: ignore[override]
             argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
-            if argv[0] == "terraform" and argv[2:4] == ["state", "pull"]:
-                self.calls.append(RecordedCall(argv=argv, kwargs=kwargs))
-                return CommandResult(argv=tuple(argv), returncode=0, stdout=pulled, stderr="", duration_seconds=0.0)
+            if argv[0] == "terraform" and "apply" in argv:
+                seen.append(json.loads(config.paths.platform_state_path.read_text()))
             return super().run(command, **kwargs)
 
-    runner = _PullRunner(namespace_exists=False, seaweedfs_in_state=True)
+    platform.platform_up(config, _toolkit(_ApplyRunner(namespace_exists=False, seaweedfs_in_state=True)), env={})
 
-    platform.reimport_null_identity_instances(config, _toolkit(runner), var_files=(), variables={}, env={})
-
-    terraform = _terraform_calls(runner)
-    assert any(argv[2:4] == ["state", "pull"] for argv in terraform)
-    assert any(argv[2:4] == ["state", "rm"] and _PORTAL in argv for argv in terraform)
-    assert any("import" in argv and argv[-2:] == [_PORTAL, "olf-system/portal"] for argv in terraform)
+    assert seen[-1] == {**_deployment_state(None, tainted=True), "serial": 5}
 
 
-def test_a_failed_import_on_the_kubernetes_backend_pushes_the_snapshot_one_serial_past_the_current_state(
-    tmp_path: Path,
+@pytest.mark.parametrize(("identity", "serials"), [(_NULL_IDENTITY, [5]), (None, [])])
+def test_a_remote_state_is_pushed_one_serial_on_only_when_it_was_repaired(
+    tmp_path: Path, identity: dict | None, serials: list[int]
 ) -> None:
     from dataclasses import replace
 
@@ -710,80 +658,23 @@ def test_a_failed_import_on_the_kubernetes_backend_pushes_the_snapshot_one_seria
     config = LocalDeploymentConfig.from_environment(
         {}, context=DeploymentContext.onprem(repo_root=tmp_path, topology=topology)
     )
-    snapshot = {**_deployment_state(_NULL_IDENTITY, index_key=None), "lineage": "abc", "serial": 4}
+    pulled = json.dumps({**_deployment_state(identity), "lineage": "abc", "serial": 4})
     pushed: list[dict] = []
 
     class _RemoteRunner(_PlatformScriptedRunner):
-        remote_serial = 4
-
         def run(self, command, **kwargs):  # type: ignore[override]
             argv = list(command.argv) if hasattr(command, "argv") else [str(p) for p in command]
-            ok = CommandResult(argv=tuple(argv), returncode=0, stdout="", stderr="", duration_seconds=0.0)
             if argv[0] == "terraform" and argv[2:4] == ["state", "pull"]:
-                body = json.dumps({**snapshot, "serial": self.remote_serial})
-                return CommandResult(argv=tuple(argv), returncode=0, stdout=body, stderr="", duration_seconds=0.0)
-            if argv[0] == "terraform" and argv[2:4] == ["state", "rm"]:
-                self.remote_serial += 1
-                return ok
-            if argv[0] == "terraform" and "import" in argv:
-                raise CommandExecutionError(argv, 1, stderr="Error: connection refused")
+                return CommandResult(argv=tuple(argv), returncode=0, stdout=pulled, stderr="", duration_seconds=0.0)
             if argv[0] == "terraform" and argv[2:4] == ["state", "push"]:
                 pushed.append(json.loads(Path(argv[4]).read_text()))
-                return ok
             return super().run(command, **kwargs)
 
     runner = _RemoteRunner(namespace_exists=False, seaweedfs_in_state=True)
+    platform.repair_null_identities(config, _toolkit(runner), env={})
 
-    with pytest.raises(CommandExecutionError, match="connection refused|command failed"):
-        platform.reimport_null_identity_instances(config, _toolkit(runner), var_files=(), variables={}, env={})
-
-    assert [(state["lineage"], state["serial"]) for state in pushed] == [("abc", 6)]
-
-
-def test_a_tainted_instance_is_tainted_again_after_its_import(tmp_path: Path) -> None:
-    config = _with_platform_state(tmp_path, _deployment_state(_NULL_IDENTITY, index_key=None, tainted=True))
-    runner = _StateRunner(config.paths.platform_state_path)
-
-    platform.reimport_null_identity_instances(config, _toolkit(runner), var_files=(), variables={}, env={})
-
-    terraform = _terraform_calls(runner)
-    imported = next(i for i, argv in enumerate(terraform) if "import" in argv)
-    tainted = next(i for i, argv in enumerate(terraform) if argv[2:3] == ["taint"] and argv[-1] == _PORTAL)
-    assert imported < tainted
-
-
-def test_a_failed_import_puts_the_instance_back_in_state(tmp_path: Path) -> None:
-    state = _deployment_state(_NULL_IDENTITY, index_key=None)
-    config = _with_platform_state(tmp_path, state)
-    runner = _StateRunner(config.paths.platform_state_path, import_error="Error: connection refused")
-
-    with pytest.raises(CommandExecutionError):
-        platform.reimport_null_identity_instances(config, _toolkit(runner), var_files=(), variables={}, env={})
-
-    assert json.loads(config.paths.platform_state_path.read_text()) == state
-
-
-def test_an_object_that_is_gone_stays_out_of_state_for_the_apply_to_create(tmp_path: Path) -> None:
-    config = _with_platform_state(tmp_path, _deployment_state(_NULL_IDENTITY, index_key=None, tainted=True))
-    runner = _StateRunner(
-        config.paths.platform_state_path, import_error="Error: Cannot import non-existent remote object"
-    )
-
-    platform.reimport_null_identity_instances(config, _toolkit(runner), var_files=(), variables={}, env={})
-
-    assert json.loads(config.paths.platform_state_path.read_text()) == {"resources": []}
-    assert not any("taint" in argv for argv in _terraform_calls(runner))
-
-
-def test_an_instance_without_an_import_id_is_skipped(tmp_path: Path) -> None:
-    state = _deployment_state(_NULL_IDENTITY, index_key=None)
-    state["resources"][0]["instances"][0]["attributes"] = {}
-    config = _with_platform_state(tmp_path, state)
-    runner = _StateRunner(config.paths.platform_state_path)
-
-    platform.reimport_null_identity_instances(config, _toolkit(runner), var_files=(), variables={}, env={})
-
-    assert not any("state" in argv or "import" in argv for argv in _terraform_calls(runner))
+    assert [state["serial"] for state in pushed] == serials
+    assert all(state == {**_deployment_state(None), "lineage": "abc", "serial": 5} for state in pushed)
 
 
 def _legacy_namespace_runner(*, legacy_namespace_exists: bool) -> RecordingRunner:
@@ -2149,3 +2040,49 @@ def test_onprem_deploys_the_query_images_a_release_stamped_and_nothing_before_on
 
     # Each image comes from its own pin.
     assert platform.query_image_variables(config, {}) == {"duckdb_query_image": _PINNED_API}
+
+
+def test_onprem_tells_the_root_where_the_domain_points(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from dataclasses import replace
+
+    from olf.common.profile import AccessSpec
+
+    access = AccessSpec(base_domain="olf.example.com", tls="local-ca")
+
+    def addresses(config: LocalDeploymentConfig) -> str | None:
+        topology = replace(config.context.topology, access=access)
+        config = replace(config, context=replace(config.context, topology=topology))
+        return platform.access_variables(config).get("access_addresses")
+
+    def resolve(*_args: object, **_kwargs: object) -> list:
+        return [(2, 1, 6, "", ("10.20.0.13", 443)), (2, 1, 6, "", ("10.20.0.13", 443))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    assert json.loads(addresses(_onprem_config(tmp_path)) or "") == ["10.20.0.13"]
+    assert addresses(_config(tmp_path)) is None  # on kind Traefik holds the node kind publishes
+
+    def unresolved(*_args: object, **_kwargs: object) -> list:
+        raise socket.gaierror("no such host")
+
+    monkeypatch.setattr(socket, "getaddrinfo", unresolved)
+    capsys.readouterr()
+    assert json.loads(addresses(_onprem_config(tmp_path)) or "") == []
+    assert "olf.example.com does not resolve" in "".join(capsys.readouterr())
+
+
+@pytest.mark.parametrize(("keys", "expected"), [("id\nsecret\n", False), (None, True)], ids=["secret", "no-secret"])
+def test_onprem_connects_github_only_when_the_secret_is_absent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keys: str | None, expected: bool
+) -> None:
+    from dataclasses import replace
+
+    _interactive(monkeypatch)
+    config = _onprem_config(tmp_path)
+    topology = replace(config.context.topology, identity=_github_config(tmp_path).context.topology.identity)
+    config = replace(config, context=replace(config.context, topology=topology, github_connect=True))
+    tools = _toolkit(_SecretRunner(keys=keys, stderr="NotFound"))
+    tools.kind.get_clusters = lambda **_k: []  # type: ignore[method-assign]  # kind never knows this cluster
+
+    assert platform.github_connect_needed(config, tools, env={}) is expected

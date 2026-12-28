@@ -86,10 +86,9 @@ class MetricSeries:
         return scope in self.scopes
 
     def allows(self, metric_range: MetricRange, retention_days: int) -> bool:
-        """Whether `metric_range` lies within the backend's retention. A longer range is refused, never answered short.
+        """Whether `metric_range` lies within retention: a longer one is refused, never answered short.
 
-        Dagster's run storage is not bounded by the metrics retention, so a Dagster series takes every range.
-        """
+        Dagster's run storage is not bounded by the metrics retention, so a Dagster series takes every range."""
         return self.source is MetricSource.DAGSTER or metric_range.duration <= timedelta(days=retention_days)
 
 
