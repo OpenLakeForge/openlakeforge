@@ -2,7 +2,7 @@
 
 The open technical debt, by area, with the fix for each item. The first
 sections come from a review of the whole tree at `a8ea5c45` (2026-12-22); the
-last two hold upstream and hardening debt.
+last three hold upstream debt, hardening debt, and what AWS and Azure lack.
 
 - An item is **deleted** when it is fixed: `git log` and `CHANGELOG.md` keep the
   history. An item never carries progress notes.
@@ -34,7 +34,7 @@ ServiceAccount with other Jobs.
 
 Not debt: the wiring the four roots repeat. They differ in storage, catalog and
 sign-in, so one shared module would mostly pass variables through. What AWS and
-Azure lack is under hardening below.
+Azure lack is in their own section below.
 
 ## Tests
 
@@ -72,18 +72,36 @@ asset as `stale` so that a person can delete it
 
 | Debt | Effect today | Fix |
 | --- | --- | --- |
-| Stateful services in the cluster have no HA, and backups do not cover AWS or Azure | Losing a volume loses its data unless a backup exists. `olf infra backup` and `restore` cover a local deployment, and a nightly drill restores one onto a rebuilt cluster ([Back up and restore](guides/backup-and-restore.md)). OpenSearch has no volume: the next `olf infra deploy` rebuilds the search index | Managed PostgreSQL and object storage where a provider has them; cloud backups and disaster recovery (#47) |
-| AWS serves every stage from one Trino on Glue, which separates stages by a user name the caller claims | A workload that reaches that Trino can claim another stage's user. IAM keeps Trino inside OpenLakeForge's databases, not inside one stage's. Azure's shared Trino holds no key, so Polaris decides there | Move AWS to Polaris (#681) with one coordinator per stage |
-| AWS and Azure have no ingress, TLS or sign-in | Access is `kubectl port-forward` only | Extend `spec.access` and the identity issuer to both roots (#180) |
-| AWS and Azure do not size their shared Trino or their jobs from the profile | The profile check refuses a `query.size` or `jobs.size` above `small` there | Pass `shared_query_variables` and `job_variables` to both roots, as `s3-cloud` does, then update `_UNSIZED_QUERY_PROVIDERS` and `_JOB_SIZED_PROVIDERS` |
-| AWS and Azure lack the node log collector | A `*/15` CronJob archives logs there, so a pod deleted between two runs is lost and a line can be written twice | Add the collector to both roots, then remove `openlakeforge_runtime.k8s_log_archive`. The reader keeps its v1 format while any v1 object can exist (ADR 0022 D5) |
-| Azure expires no archived log, OVHcloud's rules are not yet proven on a live stack, and no store but the AWS one expires v1 objects (`k8s/`) | The ops bucket grows without limit there. On SeaweedFS `retention_days` is a path TTL and reaches new objects only | A lifecycle rule on the ops bucket in each adapter; one cleanup of the v1 objects |
-| The AWS writer path is not fully proven | Gold through dbt-trino on Glue, a query of both layers, Gold replacement and the OpenMetadata crawl have no recorded green run. This file and ADR 0010 disagreed on Silver, so its state needs the maintainer's word | One recorded run of the full AWS suite |
-| Secrets are Kubernetes Secrets with generated values, with no external backend or rotation. AWS and Azure keep Terraform state on the operator's disk | A leaked key stays valid until someone replaces it; a lost disk loses the state | An external secret backend and rotation; the remote state Scaleway and OVHcloud already use (ADR 0010 D9) |
-| No log search tool and no tracing | Logs are in the archive and readable through the platform API. Metrics and alerts exist on `local`, `onprem` and `s3-cloud`, not on AWS or Azure | A log query service behind the observability contract; metrics and alerts on AWS and Azure |
+| Stateful services in the cluster have no HA | Losing a volume loses its data unless a backup exists. `olf infra backup` and `restore` cover every provider but AWS and Azure, and a nightly drill restores a local deployment onto a rebuilt cluster ([Back up and restore](guides/backup-and-restore.md)). OpenSearch has no volume: the next `olf infra deploy` rebuilds the search index | An optional high-availability size (#1852) |
+| OVHcloud's log expiry rules are not yet proven on a live stack, and no store but the AWS one expires v1 objects (`k8s/`) | The ops bucket grows without limit there. On SeaweedFS `retention_days` is a path TTL and reaches new objects only | Read OVHcloud's rules back on its next live deployment; one cleanup of the v1 objects |
+| Secrets are Kubernetes Secrets with generated values, with no external backend or rotation | A leaked key stays valid until someone replaces it | An external secret backend and rotation (#1857) |
+| No log search tool and no tracing | Logs are in the archive and readable through the platform API | A log query service behind the observability contract |
 | The metrics footprint is measured on `small` only | Requests and limits for `medium` and `large` are estimates, and the Slim baseline was taken at rest ([measurements](reference/metrics.md#measured-over-24-hours)) | A 24-hour run of `medium` and `large` on hardware that holds them and a 24-hour Slim baseline, then the resize in ADR 0024 D9 |
 | The deprecated single-DEV artifacts path remains † | A legacy deployment can differ from its recorded activation. | Remove the path when no supported upgrade needs it |
 | SeaweedFS's Filer and Master UIs have no sign-in | Reachable by port-forward on `local` only | Keep them local, or put them behind the perimeter |
+
+## AWS and Azure
+
+Both stay preview until they are reworked and tested again. The fixes are
+planned in the [AWS and Azure milestone](https://github.com/OpenLakeForge/openlakeforge/milestone/19);
+this list only names what is missing today.
+
+- **Stage isolation on AWS**: one Trino on Glue serves every stage and separates
+  them by a user name the caller claims, so a workload that reaches it can claim
+  another stage's user. IAM keeps Trino inside OpenLakeForge's databases, not
+  inside one stage's. The fix is Polaris (#681) with one coordinator per stage.
+  Azure's shared Trino holds no key, so Polaris decides there.
+- **Access**: no ingress, TLS or sign-in, only `kubectl port-forward` (#180, #274
+  for AWS; #59 for Azure).
+- **Sizes**: the profile check refuses a `query.size` or `jobs.size` above
+  `small` (#2201).
+- **Logs**: a `*/15` CronJob archives them, so a pod deleted between two runs is
+  lost and a line can be written twice. Azure expires no archived log (#2202).
+- **Metrics and alerts**: none (#2203).
+- **Backups**: `olf infra backup` does not cover them (#47 for AWS, #59 for Azure).
+- **Terraform state**: on the operator's disk, so a lost disk loses it (#1538).
+- **Proof**: on AWS, Gold through dbt-trino, a query of both layers, Gold
+  replacement and the OpenMetadata crawl have no recorded green run (#275).
 
 ## Verification plans
 
