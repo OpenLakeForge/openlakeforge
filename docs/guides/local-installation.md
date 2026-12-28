@@ -66,8 +66,11 @@ On Docker Desktop, raise its memory and disk limits to these values.
 With uv, which fetches Python 3.12 if your machine has none:
 
 ```bash
-uv tool install "openlakeforge==0.9.0b1" --python 3.12
+uv tool install "openlakeforge==0.9.0b1" --python 3.12 --prerelease allow
 ```
+
+A beta needs `--prerelease allow`: without it, uv refuses the beta packages that
+`openlakeforge` depends on. Leave it out for a stable version.
 
 Or with pip, in a virtual environment:
 
