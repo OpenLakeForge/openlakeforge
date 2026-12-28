@@ -85,7 +85,7 @@ def test_the_first_deploy_gives_the_address_before_it_stops_on_the_github_secret
     }
     output = "".join(capsys.readouterr())
     assert "203.0.113.7" in output
-    assert "203-0-113-7.sslip.io" in output
+    assert "set spec.access.base_domain to 203-0-113-7.sslip.io." in output
 
 
 def test_an_existing_service_is_left_to_helm(tmp_path: Path, dns: dict[str, str], capsys) -> None:
