@@ -75,9 +75,10 @@ and an organization owner must accept the new permission request.
 
 `--no-browser` (on `olf infra github connect`) prints the URL without opening it;
 without a click within 15 minutes, nothing is written. Credentials are never
-printed. To replace the app, use `olf infra secrets rotate github-app`, which
-registers a new app, replaces the Secret and restarts Dex
-([Rotate secrets](rotate-secrets.md#the-github-app)); then delete the old app
+printed. To replace the app, use `olf infra secrets rotate github-app` on a local
+deployment ([Rotate secrets](rotate-secrets.md#the-github-app)), or run
+`olf infra github connect` again on any other. Both register a new app, replace
+the Secret and restart Dex if it already runs; then delete the old app
 and its private key in the organization settings yourself. To make `olf infra deploy` fail on a missing Secret instead of
 creating the app, pass `--no-github-connect`. In CI (no terminal, or `CI`
 set) it never asks.

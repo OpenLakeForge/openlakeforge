@@ -295,6 +295,21 @@ def store_app(context: Any, app: GitHubApp, kubectl: Any, env: Mapping[str, str]
     log.step(f"Stored the GitHub App credentials in Secret '{ref.name}' (namespace '{namespace}').")
 
 
+def restart_running_dex(context: Any, env: Mapping[str, str] | None = None) -> None:
+    """Dex reads the Secret only at start, so one that already runs keeps signing people in with the old App."""
+    from olf.common import log
+    from olf.common.tooling.toolkit import Toolkit
+
+    kube = _kube(context, env)
+    kubectl = Toolkit.default(environ=kube["env"]).kubectl
+    target = {"namespace": context.shared_namespace, **kube}
+    if not kubectl.get("deployment", name="dex", output="name", extra_args=["--ignore-not-found"], **target).stdout:
+        return
+    log.step("Restarting deployment/dex to load the new GitHub App credentials...")
+    kubectl.rollout_restart("deployment/dex", **target)
+    kubectl.rollout_status("deployment/dex", timeout="300s", **target)
+
+
 def connect_github(context: Any, *, no_browser: bool = False, env: Mapping[str, str] | None = None) -> str:
     """Create the GitHub App for spec.identity.github, store it as the Secret `oauth_app_secret_ref` names, and
     return the install link. Used by `olf infra github connect`; `olf infra deploy` runs `create_app` before the

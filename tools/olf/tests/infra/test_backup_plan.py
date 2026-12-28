@@ -105,6 +105,20 @@ def test_a_stage_without_analytics_or_governance_or_dex_is_not_planned() -> None
     assert ("olf-system", "polaris-bootstrap-credentials") in {(ref.namespace, ref.name) for ref in plan.secrets}
 
 
+def test_a_full_deployment_without_published_access_is_not_asked_for_the_platform_api_user() -> None:
+    contracts = full_contracts()
+    values = {k: v for k, v in contracts.shared.values.items() if k != "identity"}
+    values["access"] = {"implementation": "access.port_forward"}
+
+    plan = plan_from_contract(
+        replace(contracts, shared=replace(contracts.shared, values=values)), shared_namespace="olf-system"
+    )
+
+    names = {ref.name for ref in plan.secrets}
+    assert not any(name.startswith("platform-api-superset") for name in names)
+    assert {"superset-credentials", "openmetadata-fernet-key"} <= names
+
+
 def test_a_cloud_deployment_is_refused_rather_than_planned_with_local_names() -> None:
     contracts = full_contracts()
     aws = replace(contracts, deployment={**contracts.deployment, "provider": "aws"})

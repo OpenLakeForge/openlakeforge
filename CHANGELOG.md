@@ -153,6 +153,11 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- `olf infra github connect` restarts Dex after it replaced the GitHub App's Secret. Dex kept
+  the old credentials, so signing in led to a GitHub 404 until someone restarted it.
+- `olf infra backup` works on `local` and `onprem` for a `full` deployment without
+  `spec.access`. It asked for the platform API's Superset user, which only exists with
+  published access.
 - Each new deployment's local CA has its own name (`OpenLakeForge local CA <suffix>`), so a rebuilt
   deployment's CA is no longer confused with the one trusted before. A deployed CA keeps its name,
   `olf infra restore` brings the backed-up name back with it, and `olf infra access trust` uses the

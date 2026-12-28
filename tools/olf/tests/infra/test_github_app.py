@@ -128,7 +128,11 @@ def test_connect_stores_the_secret_on_stdin_and_prints_no_credential(
     tmp_path: Path,
 ) -> None:
     applied: list[str] = []
-    kubectl = SimpleNamespace(apply_from_manifest=lambda manifest, **kw: applied.append(manifest))
+    # No Dex yet: rollout_restart is absent, so calling it would fail the command.
+    kubectl = SimpleNamespace(
+        apply_from_manifest=lambda manifest, **kw: applied.append(manifest),
+        get=lambda *a, **kw: SimpleNamespace(stdout=""),
+    )
     github = GitHubSpec("acme", {}, GitHubOAuthRef(name="github-oauth-app"))
     topology = SimpleNamespace(
         profile_name="demo",
@@ -196,7 +200,12 @@ class _CloudContext:
 
 
 def _cloud_connect_setup(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, facts: Any, namespace_exists: bool = True
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    facts: Any,
+    namespace_exists: bool = True,
+    dex_running: bool = False,
 ) -> list[tuple[str, tuple[Any, ...], dict[str, Any]]]:
     calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
 
@@ -207,6 +216,12 @@ def _cloud_connect_setup(
         calls.append(("namespace_exists", args, kw))
         return namespace_exists
 
+    kubectl = SimpleNamespace(
+        apply_from_manifest=apply,
+        get=lambda *a, **kw: SimpleNamespace(stdout="deployment.apps/dex\n" if dex_running else ""),
+        rollout_restart=lambda *a, **kw: calls.append(("restart", a, kw)),
+        rollout_status=lambda *a, **kw: calls.append(("status", a, kw)),
+    )
     github = GitHubSpec("acme", {}, GitHubOAuthRef(name="github-oauth-app"))
     topology = SimpleNamespace(
         profile_name="demo",
@@ -226,7 +241,7 @@ def _cloud_connect_setup(
     monkeypatch.setattr("olf.infra.deployment.engine.build_provider", lambda ctx, **k: _Provider())
     monkeypatch.setattr(
         "olf.common.tooling.toolkit.Toolkit.default",
-        lambda **k: SimpleNamespace(kubectl=SimpleNamespace(apply_from_manifest=apply)),
+        lambda **k: SimpleNamespace(kubectl=kubectl),
     )
     monkeypatch.setattr("olf.infra.deployment.kube_ops.namespace_exists", exists)
     monkeypatch.setattr(github_app, "wait_for_code", lambda **kw: str(kw["on_code"]("code123")))
@@ -255,6 +270,22 @@ def test_connect_on_a_cloud_profile_stores_the_secret_in_the_foundation_cluster(
         assert kw["env"] == {"KUBE_CONTEXT": "k8s-demo"}
     assert "olf infra deploy --provider scaleway" in result.output
     assert CLIENT_SECRET not in result.output
+    assert not [kind for kind, _args, _kw in calls if kind == "restart"]
+
+
+def test_connect_restarts_a_running_dex_after_it_replaced_the_secret(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _cloud_connect_setup(
+        monkeypatch, tmp_path, facts=lambda: SimpleNamespace(kube_context="k8s-demo"), dex_running=True
+    )
+    result = CliRunner().invoke(app, ["infra", "github", "connect", "--no-browser"])
+
+    assert result.exit_code == 0, result.output
+    assert [kind for kind, _args, _kw in calls if kind != "namespace_exists"] == ["apply", "restart", "status"]
+    (restart,) = [(args, kw) for kind, args, kw in calls if kind == "restart"]
+    assert restart[0] == ("deployment/dex",)
+    assert (restart[1]["namespace"], restart[1]["context"]) == ("olf-system", "k8s-demo")
 
 
 def test_connect_on_a_cloud_profile_refuses_without_a_foundation(
