@@ -288,8 +288,9 @@ before upgrading: this release starts deleting old logs on the clouds, and moves
   lifecycle rules that delete archived pod logs older than
   `spec.observability.logs.archive.retention_days` (default 30), objects already stored included. Raise
   it first to keep more. Rules set by hand on these buckets are replaced.
-- On `local` and `onprem`, run `olf infra backup` before upgrading: the deploy moves OpenMetadata's
-  database to 2.1, and going back to 1.13 on it is not tested.
+- With governance on, the deploy moves OpenMetadata's database to 2.1, and going back to 1.13 on it is not
+  tested. On `local`, `onprem`, `scaleway` and `ovhcloud`, run `olf infra backup` first, with the `olf` you
+  deployed with: a backup restores onto the same release. The command does not cover `aws` and `azure`.
 - If you enabled `silver_maintenance` or `gold_maintenance`'s weekly schedule, enable
   `iceberg_maintenance_weekly` after the upgrade: it starts `STOPPED`.
 - Run `olf infra deploy` on each existing stage. The project-code image now has floe-python 1.7.0,
