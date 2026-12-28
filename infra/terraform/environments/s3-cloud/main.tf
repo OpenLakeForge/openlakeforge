@@ -130,7 +130,7 @@ locals {
   alerts_enabled = length(var.observability.alert_receivers) > 0
   alerts_prefix  = "alerts/"
   # As the local root's: the profile's archive retention on each prefix the collector writes, and ADR 0023's 30 days
-  # on alert history. Never `alerts/state/`, which holds the open incidents. Scaleway only.
+  # on alert history. Never `alerts/state/`, which holds the open incidents.
   object_retention = {
     bucket = var.ops_bucket_name
     days_by_prefix = merge(
@@ -382,6 +382,7 @@ module "ovhcloud_object_storage" {
   credentials_secret_name     = local.platform_credentials_secret_name
   bootstrap_job_image         = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
   bucket_names                = local.store_bucket_names
+  object_retention            = local.object_retention
 
   identities = module.storage_identities
 

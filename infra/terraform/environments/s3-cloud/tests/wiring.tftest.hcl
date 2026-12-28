@@ -222,7 +222,7 @@ run "ovhcloud_plans_its_own_store_with_the_mapped_region" {
 
   assert {
     condition     = !output.provider_contracts.shared.observability.logs.archive.retention_supported
-    error_message = "nothing expires the archive on OVHcloud"
+    error_message = "the archive retention on OVHcloud is not promised before a live deployment has shown it"
   }
 
   assert {

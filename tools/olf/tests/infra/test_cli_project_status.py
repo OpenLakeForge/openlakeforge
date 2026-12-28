@@ -63,11 +63,20 @@ def stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         capabilities={"analytics": False, "governance": False},
     ).resolved()
 
-    state = SimpleNamespace(contract=contract, deployments=None, pull_secret=None, release_pull_secrets=[], buckets=[])
+    state = SimpleNamespace(
+        contract=contract,
+        deployments=None,
+        pull_secret=None,
+        release_pull_secrets=[],
+        buckets=[],
+        live_images={entry["name"]: _IMAGE for entry in locations},
+        kubectl_ok=True,
+    )
     if state.deployments is None:
         state.deployments = [
             {
                 "name": entry["name"],
+                "image": dict(zip(("repository", "digest"), _IMAGE.split("@"), strict=True)),
                 "deploymentLabels": {_ACTIVATION_LABEL: activation.activation_revision},
             }
             for entry in locations
@@ -89,10 +98,21 @@ def stage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                 ),
             )
 
+    class _Kubectl:
+        def get(self, kind, **kwargs):
+            items = [
+                {
+                    "metadata": {"labels": {"deployment": name}},
+                    "spec": {"template": {"spec": {"containers": [{"name": "dagster-user-deployments", "image": i}]}}},
+                }
+                for name, i in state.live_images.items()
+            ]
+            return SimpleNamespace(ok=state.kubectl_ok, stdout=json.dumps({"items": items}), stderr="")
+
     provider = SimpleNamespace(
         context=context,
         env={"KUBE_CONTEXT": context.kube_context},
-        tools=SimpleNamespace(helm=_Helm(), resolver=None),
+        tools=SimpleNamespace(helm=_Helm(), kubectl=_Kubectl(), resolver=None),
     )
 
     monkeypatch.setattr(project_cmd, "deployment_context_for_profile", lambda *a, **k: context)
@@ -173,6 +193,22 @@ def test_status_reports_drift_when_a_contracted_location_is_missing(stage) -> No
         *stage.locations,
         {"name": "acme-dagster", "definitions_module": "lakehouse_code.acme"},
     ]
+
+    result = runner.invoke(app, ["infra", "project", "status", "-f", "openlakeforge.yaml", "--stage", "dev", "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["stages"][0]["state"] == "drifted"
+
+
+@pytest.mark.parametrize("edit", ["changed image", "missing Deployment", "failed read"])
+def test_status_reports_drift_when_the_running_code_server_is_not_what_the_release_installed(stage, edit: str) -> None:
+    name = stage.locations[0]["name"]
+    if edit == "changed image":
+        stage.state.live_images[name] = "busybox:1.28"
+    elif edit == "missing Deployment":
+        del stage.state.live_images[name]
+    else:
+        stage.state.kubectl_ok = False
 
     result = runner.invoke(app, ["infra", "project", "status", "-f", "openlakeforge.yaml", "--stage", "dev", "--json"])
 

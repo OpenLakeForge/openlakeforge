@@ -17,7 +17,7 @@ locals {
   platform_row     = one([for row in var.identities.rows : row if row.admin])
   admin_namespaces = local.platform_row.namespaces
 
-  # A prefix grant ends in `*`. SeaweedFS 4.54 matches an action with
+  # A prefix grant ends in `*`. SeaweedFS 4.59 matches an action with
   # wildcard.MatchesWildcard, where `*` also matches `/`, so the rows' prefixes
   # end in `/` and `activations/dev/` never reaches a stage named `dev2`. A
   # whole-bucket grant names the bucket alone.

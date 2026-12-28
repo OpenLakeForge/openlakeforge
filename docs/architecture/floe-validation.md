@@ -226,7 +226,7 @@ result, explained by `detail`:
   imported through PyIceberg's `add_files`.
 
 A compaction killed midway can leave unfinished multipart uploads. olf removes them
-after 7 days on `local`, `onprem` with SeaweedFS, `scaleway` and `aws`; on
+after 7 days on `local`, `onprem` with SeaweedFS, `scaleway`, `ovhcloud` and `aws`; on
 [your own S3 store](../reference/deployment-profile.md#your-own-s3-store-onprem) you
 set that rule yourself.
 
