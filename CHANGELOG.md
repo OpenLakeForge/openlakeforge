@@ -201,6 +201,12 @@ for how a release is cut and verified.
   while it runs. Logs under `activations/<stage>/logs/v2/` and `platform/logs/v2/` that the
   backup does not hold are now kept (#2007).
 
+### Security
+
+- `load_dlt_source` fails on a row with more than 16 lists directly inside one another. The image's
+  `orjson`, which dlt writes rows with, can write past its buffer on such a row
+  (CVE-2026-120506) and has no fixed release.
+
 ## [0.8.0] - 2026-12-17
 
 The first 0.8 release that is not a pre-release: PyPI and GitHub publish it as
