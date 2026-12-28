@@ -975,10 +975,10 @@ run "onprem_traefik_runs_on_the_node_the_domain_points_at" {
   override_data {
     target = data.kubernetes_nodes.all
     values = { nodes = [
-      { metadata = [{ labels = { "kubernetes.io/hostname" = "elsewhere" } }], spec = [{ taints = [] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.11" }] }] },
-      { metadata = [{ labels = { "kubernetes.io/hostname" = "control-plane" } }], spec = [{ taints = [{ key = "node-role.kubernetes.io/control-plane", value = "", effect = "NoSchedule" }] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.12" }] }] },
-      { metadata = [{ labels = { "kubernetes.io/hostname" = "matches" } }], spec = [{ taints = [] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.13" }] }] },
-      { metadata = [{ labels = { "kubernetes.io/hostname" = "cordoned" } }], spec = [{ taints = [{ key = "node.kubernetes.io/unschedulable", value = "", effect = "NoSchedule" }] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.14" }] }] },
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "elsewhere" } }], spec = [{ pod_cidr = "", taints = [] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.11" }] }] },
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "control-plane" } }], spec = [{ pod_cidr = "", taints = [{ key = "node-role.kubernetes.io/control-plane", value = "", effect = "NoSchedule" }] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.12" }] }] },
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "matches" } }], spec = [{ pod_cidr = "", taints = [] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.13" }] }] },
+      { metadata = [{ labels = { "kubernetes.io/hostname" = "cordoned" } }], spec = [{ pod_cidr = "", taints = [{ key = "node.kubernetes.io/unschedulable", value = "", effect = "NoSchedule" }] }], status = [{ addresses = [{ type = "InternalIP", address = "10.20.0.14" }] }] },
     ] }
   }
 
