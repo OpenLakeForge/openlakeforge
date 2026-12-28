@@ -438,14 +438,15 @@ in `packages/core/openlakeforge_core/archive_health.py`, accepted by the maintai
 
 | Component | Source | `warning` at | `critical` at |
 | --- | --- | --- | --- |
-| `log-archive.spool-age`: age of the oldest file in a stage's spool (`store_dir`), by its mtime | the `spool-probe` sidecar of each collector pod | 10 minutes | 30 minutes |
+| `log-archive.spool-age`: age of the oldest file in a stage's spool (`store_dir`), from when the probe first saw it | the `spool-probe` sidecar of each collector pod | 10 minutes | 30 minutes |
 | `log-archive.spool-size`: bytes in the spool against `store_dir_limit_size` | the same sidecar | 50% | 90% |
 | `log-archive.newest-object`: `LastModified` of the newest object under the stage's v2 prefix | a listing with the platform API's log reader key | 15 minutes | 60 minutes |
 
 A healthy spool holds a file for at most `upload_timeout` (5 minutes) plus the upload, so the age thresholds are two and
-six times that; half the size limit is half the outage budget spent. The newest object is the only signal that covers a
-collector that is down. `log-archive.newest-object` carries that write time as `last_success_at`, null when the listing
-found no object or could not list.
+six times that. The age does not start again when a line is appended, because a file whose upload failed keeps growing;
+only a restart of the probe resets it to the file's last write. Half the size limit is half the outage budget spent.
+The newest object is the only signal that covers a collector that is down. `log-archive.newest-object` carries that
+write time as `last_success_at`, null when the listing found no object or could not list.
 
 The newest-object listing reads `logs/v2/namespace=<namespace>/date=<day>/` for today and yesterday (UTC), recursively,
 on a second S3 client with the probes' timeouts. It looks at most 5 pages of 1000 objects per day, so a runaway prefix

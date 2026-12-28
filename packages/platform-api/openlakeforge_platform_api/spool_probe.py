@@ -6,8 +6,9 @@ localhost. It writes nothing and holds no credential. The
 platform API reads it and classifies the numbers with `openlakeforge_core.archive_health`, which also parses the
 report.
 
-Age is the file's mtime. A spool file the plugin is still appending to looks young, so an outage is seen first by its
-size, then by the files that filled up and stopped changing [T: confirmed by the failure-injection e2e].
+Age runs from when this process first saw the file, not from its last write: a file whose upload failed is appended to
+again, so its mtime would keep a backlog looking young. The plugin gives every new file its own name, and the kubelet's
+readiness probe scans every 10 seconds. A restarted probe starts again from the mtime.
 """
 
 from __future__ import annotations
@@ -43,15 +44,17 @@ def parse_size(text: str) -> int:
     return int(match.group(1)) * _UNITS[match.group(2)]
 
 
-def scan_stage(directory: Path, *, now: float) -> tuple[float | None, int]:
+def scan_stage(directory: Path, *, now: float, seen: dict[Path, float]) -> tuple[float | None, int]:
     """The oldest file's age in seconds (None when there is none) and the bytes held under `directory`.
 
+    `seen` maps each file to its mtime when a scan first met it; the caller keeps it from one scan to the next.
     Only a path that vanishes is tolerated: the plugin uploads and removes files while this runs, and a spool
     directory it has not created yet is an empty spool. Any other OSError (permissions, I/O) propagates, because
     skipping it would report a spool nobody could read as an empty one.
     """
     oldest: float | None = None
     size = 0
+    present: set[Path] = set()
     pending = [directory]
     while pending:
         try:
@@ -70,8 +73,12 @@ def scan_stage(directory: Path, *, now: float) -> tuple[float | None, int]:
             except FileNotFoundError:
                 continue
             size += info.st_size
-            age = max(0.0, now - info.st_mtime)
+            present.add(entry)
+            age = max(0.0, now - seen.setdefault(entry, info.st_mtime))
             oldest = age if oldest is None else max(oldest, age)
+    for path in list(seen):
+        if path not in present:
+            seen.pop(path, None)
     return oldest, size
 
 
@@ -85,12 +92,18 @@ def fluent_bit_healthy(url: str) -> bool:
 
 
 def build_report(
-    root: Path, stages: Mapping[str, str], limit_bytes: int, *, now: float, health_url: str = FLUENT_BIT_HEALTH_URL
+    root: Path,
+    stages: Mapping[str, str],
+    limit_bytes: int,
+    *,
+    now: float,
+    seen: dict[str, dict[Path, float]],
+    health_url: str = FLUENT_BIT_HEALTH_URL,
 ) -> dict[str, Any]:
     report: dict[str, Any] = {}
     for stage, name in stages.items():
         try:
-            oldest, size = scan_stage(root / name, now=now)
+            oldest, size = scan_stage(root / name, now=now, seen=seen.setdefault(stage, {}))
         except OSError:
             # Unreadable is not empty: the consumer reads it as unknown, never as a healthy spool.
             report[stage] = {"oldest_file_age_seconds": None, "size_bytes": 0, "unreadable": True}
@@ -107,12 +120,14 @@ def build_report(
 def _handler(
     root: Path, stages: Mapping[str, str], limit_bytes: int, *, health_url: str = FLUENT_BIT_HEALTH_URL
 ) -> type[BaseHTTPRequestHandler]:
+    seen: dict[str, dict[Path, float]] = {}
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             if self.path != PATH:
                 self.send_error(404)
                 return
-            report = build_report(root, stages, limit_bytes, now=time.time(), health_url=health_url)
+            report = build_report(root, stages, limit_bytes, now=time.time(), seen=seen, health_url=health_url)
             body = json.dumps(report).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

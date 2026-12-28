@@ -29,16 +29,36 @@ def test_the_oldest_file_and_the_total_size_of_each_stage(tmp_path: Path) -> Non
     _file(tmp_path / "spool-dev" / "ops" / "olf-dev.2026-11-16" / "b", 50, 900)
     _file(tmp_path / "spool-prod" / "c", 7, 5)
 
-    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev", "prod": "spool-prod"}, 512_000_000, now=NOW)
+    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev", "prod": "spool-prod"}, 512_000_000, now=NOW, seen={})
 
     assert report["stages"]["dev"] == {"oldest_file_age_seconds": 900, "size_bytes": 150}
     assert report["stages"]["prod"] == {"oldest_file_age_seconds": 5, "size_bytes": 7}
 
 
+def test_a_file_that_keeps_growing_ages_from_when_it_was_first_seen(tmp_path: Path) -> None:
+    seen: dict[str, dict[Path, float]] = {}
+
+    def oldest(minutes: int) -> float | None:
+        now = NOW + 60 * minutes
+        report = spool_probe.build_report(tmp_path, {"dev": "spool-dev"}, 1, now=now, seen=seen)
+        age: float | None = report["stages"]["dev"]["oldest_file_age_seconds"]
+        return age
+
+    backlog = tmp_path / "spool-dev" / "a"
+    _file(backlog, 10, 0)
+    assert oldest(0) == 0
+    _file(backlog, 20, -60 * 20)
+    assert oldest(20) == 60 * 20
+
+    backlog.unlink()
+    assert oldest(21) is None
+    assert seen == {"dev": {}}
+
+
 def test_an_empty_or_missing_spool_has_no_oldest_file(tmp_path: Path) -> None:
     (tmp_path / "spool-dev").mkdir()
 
-    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev", "uat": "spool-uat"}, 1, now=NOW)
+    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev", "uat": "spool-uat"}, 1, now=NOW, seen={})
 
     assert report["stages"]["dev"] == {"oldest_file_age_seconds": None, "size_bytes": 0}
     assert report["stages"]["uat"] == {"oldest_file_age_seconds": None, "size_bytes": 0}
@@ -48,7 +68,7 @@ def test_quarantined_files_are_not_the_spool(tmp_path: Path) -> None:
     _file(tmp_path / "spool-dev" / "live", 10, 60)
     _file(tmp_path / "spool-dev" / spool_probe.QUARANTINE_DIR / "gave-up", 999, 86_400)
 
-    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev"}, 1, now=NOW)
+    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev"}, 1, now=NOW, seen={})
 
     assert report["stages"]["dev"] == {"oldest_file_age_seconds": 60, "size_bytes": 10}
 
@@ -59,14 +79,14 @@ def test_a_symlink_is_not_followed_out_of_the_spool(tmp_path: Path) -> None:
     (tmp_path / "spool-dev").mkdir()
     (tmp_path / "spool-dev" / "link").symlink_to(outside)
 
-    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev"}, 1, now=NOW)
+    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev"}, 1, now=NOW, seen={})
 
     assert report["stages"]["dev"]["size_bytes"] == 0
 
 
 def test_a_report_parses_into_observations(tmp_path: Path) -> None:
     _file(tmp_path / "spool-dev" / "a", 100, 600)
-    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev", "uat": "spool-uat"}, 512_000_000, now=NOW)
+    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev", "uat": "spool-uat"}, 512_000_000, now=NOW, seen={})
 
     by_stage = {o.stage: o for o in parse_spool_report(json.loads(json.dumps(report)))}
 
@@ -105,7 +125,7 @@ def test_the_report_says_whether_fluent_bit_answers_its_health_check(
         server.shutdown()
         server.server_close()
     try:
-        report = spool_probe.build_report(tmp_path, {"dev": "spool-dev"}, 1, now=NOW, health_url=url)
+        report = spool_probe.build_report(tmp_path, {"dev": "spool-dev"}, 1, now=NOW, seen={}, health_url=url)
     finally:
         if status is not None:
             server.shutdown()
@@ -179,7 +199,7 @@ def test_a_spool_that_cannot_be_read_is_reported_unreadable_not_empty(
 
     monkeypatch.setattr(Path, "iterdir", deny_nested)
 
-    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev", "prod": "spool-prod"}, 1000, now=NOW)
+    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev", "prod": "spool-prod"}, 1000, now=NOW, seen={})
     by_stage = {o.stage: o for o in parse_spool_report(report)}
 
     assert report["stages"]["dev"]["unreadable"] is True
@@ -200,6 +220,6 @@ def test_a_file_that_vanishes_mid_scan_does_not_hide_the_rest(tmp_path: Path, mo
 
     monkeypatch.setattr(Path, "stat", vanish)
 
-    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev"}, 1000, now=NOW)
+    report = spool_probe.build_report(tmp_path, {"dev": "spool-dev"}, 1000, now=NOW, seen={})
 
     assert report["stages"]["dev"] == {"oldest_file_age_seconds": 600, "size_bytes": 10}
