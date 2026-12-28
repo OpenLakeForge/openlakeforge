@@ -207,7 +207,8 @@ before upgrading: this release starts deleting old logs on the clouds, and moves
   reverse proxy (golang/go#83619); it now buffers those routes. Apply the platform to take effect
   (#1366).
 - A log collector killed while it was logging no longer loses the lines it held in memory, and it
-  catches up after the store stops answering instead of dropping lines (ADR 0022, #2152).
+  catches up after the store stops answering instead of dropping lines, as long as the outage fits its
+  spool: 512 MB per stage by default, beyond which data is discarded (ADR 0022, #2152).
 - A redeploy rolls the active revision out again when Helm marks its release `failed`. It was skipped
   as healthy (#2145).
 - `olf infra secrets rotate dex-client-perimeter` plans before it deletes the Secret, so a refused
