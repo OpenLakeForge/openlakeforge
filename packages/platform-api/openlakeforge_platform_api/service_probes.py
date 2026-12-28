@@ -462,7 +462,9 @@ class ServiceProbes:
         reason = next(signal.reason for signal in signals if signal.state is worst)
         return _Outcome(worst, reason)
 
-    def _upload_proof(self, targets: StageTargets, read: tuple[list[SpoolObservation], int] | BaseException) -> _Outcome:
+    def _upload_proof(
+        self, targets: StageTargets, read: tuple[list[SpoolObservation], int] | BaseException
+    ) -> _Outcome:
         """`healthy` where no upload of the stage is proven overdue, `unknown` otherwise."""
         assert targets.collector_daemon_set is not None
         if isinstance(read, BaseException):
