@@ -91,8 +91,8 @@ this list only names what is missing today.
   another stage's user. IAM keeps Trino inside OpenLakeForge's databases, not
   inside one stage's. The fix is Polaris (#681) with one coordinator per stage.
   Azure's shared Trino holds no key, so Polaris decides there.
-- **Access**: no ingress, TLS or sign-in, only `kubectl port-forward` (#180, #274
-  for AWS; #59 for Azure).
+- **Access**: no ingress, TLS or sign-in, only `kubectl port-forward` (#2205
+  for AWS; #8 for Azure).
 - **Sizes**: the profile check refuses a `query.size` or `jobs.size` above
   `small` (#2201).
 - **Logs**: a `*/15` CronJob archives them, so a pod deleted between two runs is
