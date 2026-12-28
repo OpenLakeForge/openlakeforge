@@ -555,7 +555,9 @@ above and the guards below are the only control
 **Who sees what.** `platform-admin` uses every enabled stage; `data-engineer`
 only `dev`; `analyst` and `viewer` nothing, reads included. `file_capabilities`
 returns the stages and operations the caller may use; an empty list is how a
-client knows to hide its Files page. A bucket not among the stage's layer
+client knows to hide its Files page. Its `object_store` names the store behind
+the buckets (`seaweedfs`, `s3_compatible` for a customer's own, `scaleway`,
+`ovhcloud` or `aws`; null when the deployment does not say). A bucket not among the stage's layer
 buckets is 404, and so is the ops bucket for anyone below `platform-admin`,
 who sees it under every stage. The buckets come from `file_buckets` and
 `ops_bucket` in the settings, rendered from each stage's bucket bindings;

@@ -40,6 +40,9 @@ for how a release is cut and verified.
 
 ### Added
 
+- `GET /api/v1/file-capabilities` answers `object_store`, the store behind the stage's buckets, so
+  the Portal's Files page can name Scaleway, OVHcloud or your own S3 store instead of SeaweedFS.
+  Apply the platform to take effect.
 - `spec.maintenance.engine` chooses what maintains the Silver and Gold tables: `bergman`, a small
   program ([Bergman](https://github.com/hupe1980/bergman) 0.7.0) inside the job's own pod, or `trino`,
   the Trino the stack already runs. `bergman` is the default on `local`, `onprem`, `scaleway` and
