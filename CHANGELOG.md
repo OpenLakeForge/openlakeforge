@@ -128,7 +128,13 @@ for how a release is cut and verified.
 
   olf now owns each bucket's lifecycle configuration there, so a rule set by hand is removed. The
   provider contract reports `logs.archive.retention_supported: true` on both, and the platform API
-  on `scaleway` states the retention. `ovhcloud` and `azure` are unchanged (#2157).
+  on `scaleway` states the retention. `azure` is unchanged (#2157).
+- **The next deploy on `ovhcloud` starts deleting data too.** Its buckets get the same rules as on
+  `scaleway`: archived pod logs older than `retention_days`, alert history older than 30 days and
+  uploads unfinished after 7 days are deleted, objects already stored included, and a rule set by
+  hand is removed. Raise `retention_days` before deploying to keep the logs. If OVHcloud refuses
+  the rules, the deploy only warns. The contract keeps `retention_supported: false` until a live
+  stack has shown them (#2158).
 - `spec.compute.engine: polars`, `duckdb` and `spark` are no longer
   experimental, and `olf profile validate` no longer prints a notice for them.
   Each builds Gold on `local`, `onprem` (SeaweedFS or your own S3 store), `scaleway`
@@ -139,7 +145,7 @@ for how a release is cut and verified.
 - SeaweedFS 4.54 → 4.59 (image and Helm chart) and Traefik v3.7.19 → v3.7.23 (chart stays 41.6.1),
   which clear the Alpine findings waived in #1569. The Traefik image keeps a waiver for a newer one,
   CVE-2026-124747 in BusyBox. Apply the platform to take effect.
-- The portal is 0.7.11. Its sidebar lists Queries, Files and Monitoring only when the
+- The portal is 0.7.12. Its sidebar lists Queries, Files and Monitoring only when the
   Platform API says the deployment provides them, so Slim shows Services, Queries
   and Files, and Monitoring appears once a metrics backend is configured
   (openlakeforge-portal#59). Its image no longer ships npm and upgrades its Alpine
@@ -147,7 +153,8 @@ for how a release is cut and verified.
   0.7.8 (openlakeforge-portal#61). On a stack with `spec.query.engine: duckdb`, the
   Queries page shows DuckDB, asks for `lake.<schema>.<table>` names, and starts your
   query pod when you begin to write SQL (openlakeforge-portal#63). The SQL suggestions
-  on that page are readable again (openlakeforge-portal#65).
+  on that page are readable again (openlakeforge-portal#65). The Files page names the
+  deployment's object store instead of always SeaweedFS (openlakeforge-portal#67).
 - One Dagster job, `iceberg_maintenance`, replaces `silver_maintenance` and `gold_maintenance`.
   **If you had enabled either weekly schedule on `prod`, enable `iceberg_maintenance_weekly`**: a
   new schedule starts `STOPPED`. If your `jobs.yml` sizes either job, rename its entry to
@@ -162,6 +169,11 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- On `scaleway` and `ovhcloud` with published access, the first `olf infra deploy` asks for the
+  platform's public address before it stops for `olf infra github connect`, prints it and names the
+  `sslip.io` domain that fits it. The address was only known after a deploy with a placeholder
+  Secret and domain, which then failed at its last step. A deploy whose domain does not point at the
+  address warns first.
 - `olf infra github connect` restarts Dex after it replaced the GitHub App's Secret. Dex kept
   the old credentials, so signing in led to a GitHub 404 until someone restarted it.
 - `olf infra backup` works on `local` and `onprem` for a `full` deployment without

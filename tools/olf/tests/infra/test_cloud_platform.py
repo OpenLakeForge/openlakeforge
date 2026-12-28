@@ -107,7 +107,7 @@ def _github_config(provider: Provider = Provider.SCALEWAY):
         context=SimpleNamespace(
             provider=provider,
             shared_namespace="olf-system",
-            topology=SimpleNamespace(identity=IdentitySpec(issuer="github", github=github)),
+            topology=SimpleNamespace(access=None, identity=IdentitySpec(issuer="github", github=github)),
         ),
         paths=SimpleNamespace(kubeconfig_path=Path("kc")),
     )

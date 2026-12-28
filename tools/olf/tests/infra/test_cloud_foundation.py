@@ -3,11 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from _cloud_support import FakeCloudBackend, FoundationStateRunner
+from _cloud_support import FakeCloudBackend, FoundationStateRunner, published_access_config
 from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
+from olf.common.profile import Provider
 from olf.common.tooling.process import CommandResult
 from olf.infra.deployment.cloud import foundation
 from olf.infra.deployment.cloud.backend import FoundationFacts
@@ -494,3 +495,22 @@ def test_restore_foundation_outputs_reports_whether_the_cluster_is_in_the_state(
         )
         assert restored is expected
         assert _refreshes(runner) == []
+
+
+def test_a_foundation_destroy_releases_the_address_a_stopped_deploy_left(tmp_path: Path) -> None:
+    """A first deploy stops for the GitHub App with a LoadBalancer but no platform; it must not outlive the cluster."""
+    missing = 'Error from server (NotFound): namespaces "olf-dev" not found'
+
+    class Runner(FoundationStateRunner):
+        def run(self, command, **kwargs):  # type: ignore[override]
+            result = super().run(command, **kwargs)
+            return _ok() if "delete" in self.calls[-1].argv else result
+
+    runner = Runner(["fake_cluster.this"], outputs_present=True, namespace_error=missing)
+    config = published_access_config(tmp_path, Provider.SCALEWAY)
+    foundation.foundation_down(config, _toolkit(runner), FakeCloudBackend(scope="scaleway"), environ={}, env={})
+
+    commands = [" ".join(call.argv) for call in runner.calls]
+    released = next(i for i, c in enumerate(commands) if "delete service traefik -n olf-system" in c)
+    destroyed = next(i for i, c in enumerate(commands) if c.startswith("terraform") and " destroy " in c)
+    assert released < destroyed

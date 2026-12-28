@@ -263,3 +263,4 @@ Enforced by: `packages/core/openlakeforge_core/alerts.py`,
 - 2026-12-27 (#921): D2 lists `sla_breach`, which the evaluator already raised.
 - 2026-12-27 (#2157): D3: on Scaleway a bucket lifecycle rule expires the alert
   history.
+- 2026-12-28 (#2158): D3: OVHcloud's bucket Job sets the same rule.

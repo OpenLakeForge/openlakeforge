@@ -317,33 +317,16 @@ def connect_github(context: Any, *, no_browser: bool = False, env: Mapping[str, 
     namespace be created, since a cloud deploy stops before the platform that would make it."""
     from olf.common import log
     from olf.common.tooling.toolkit import Toolkit
-    from olf.infra.deployment.kube_ops import namespace_exists
+    from olf.infra.deployment import kube_ops
 
     namespace = context.shared_namespace
     kube = _kube(context, env)
     tools = Toolkit.default(environ=kube["env"])
-    if not namespace_exists(tools.kubectl, namespace, **kube):
-        if env is None:
-            raise GitHubConnectError(
-                f"namespace '{namespace}' does not exist; run olf infra deploy once (it creates it), then re-run this"
-            )
-        # The labels Terraform sets, so the platform apply imports it and changes nothing.
-        tools.kubectl.apply_from_manifest(
-            json.dumps(
-                {
-                    "apiVersion": "v1",
-                    "kind": "Namespace",
-                    "metadata": {
-                        "name": namespace,
-                        "labels": {
-                            "openlakeforge.io/managed-by": "openlakeforge",
-                            "openlakeforge.io/profile": context.topology.profile_name,
-                            "openlakeforge.io/scope": "shared",
-                        },
-                    },
-                }
-            ),
-            **kube,
+    if env is not None:
+        kube_ops.ensure_shared_namespace(tools.kubectl, context, **kube)
+    elif not kube_ops.namespace_exists(tools.kubectl, namespace, **kube):
+        raise GitHubConnectError(
+            f"namespace '{namespace}' does not exist; run olf infra deploy once (it creates it), then re-run this"
         )
     app = create_app(context, no_browser=no_browser)
     store_app(context, app, tools.kubectl, env)

@@ -6,13 +6,18 @@ providers can reuse it verbatim for platform orchestration.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from olf.common import log
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.tooling.kubectl import READ_REQUEST_TIMEOUT, Kubectl
 from olf.common.tooling.terraform import Terraform
+
+if TYPE_CHECKING:
+    from olf.common.deployment.context import DeploymentContext
 
 
 def managed_namespaces(
@@ -82,6 +87,20 @@ def namespace_exists(
             f"could not read namespace '{namespace}': {(result.stderr or result.stdout).strip() or 'kubectl failed'}"
         )
     return result.ok
+
+
+def ensure_shared_namespace(kubectl: Kubectl, deployment: DeploymentContext, **kube: Any) -> None:
+    """Make the shared namespace when absent, with the labels Terraform sets, so the platform apply adopts it and
+    changes nothing. For what a cloud deploy needs in it before the platform."""
+    if namespace_exists(kubectl, deployment.shared_namespace, **kube):
+        return
+    labels = {
+        "openlakeforge.io/managed-by": "openlakeforge",
+        "openlakeforge.io/profile": deployment.topology.profile_name,
+        "openlakeforge.io/scope": "shared",
+    }
+    metadata = {"name": deployment.shared_namespace, "labels": labels}
+    kubectl.apply_from_manifest(json.dumps({"apiVersion": "v1", "kind": "Namespace", "metadata": metadata}), **kube)
 
 
 def jobs_with_prefix(

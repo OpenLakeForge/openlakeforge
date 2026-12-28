@@ -151,8 +151,9 @@ for; `retention_supported` is whether anything applies it to the stored data.
 `logs.archive.retention_supported` is `true` on local, on on-prem with
 SeaweedFS, on Scaleway and on AWS, where the object store expires archived logs
 after `retention_days` ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)).
-It is `false` on on-prem with your own S3 store, on OVHcloud and on Azure:
-nothing there sets a lifecycle rule.
+It is `false` on on-prem with your own S3 store and on Azure, where nothing sets
+a lifecycle rule, and on OVHcloud, whose rules are
+[not yet proven](../guides/operations/log-archive.md#retention-on-ovhcloud).
 `metrics.retention_supported` is `true` where Prometheus is deployed, which
 deletes blocks past the retention itself. Only the archive and
 metrics carry the two retention fields. `metrics` also carries the optional `query_api` and `query_url`, the endpoint the

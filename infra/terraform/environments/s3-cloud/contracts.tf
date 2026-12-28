@@ -236,8 +236,9 @@ module "provider_contract" {
 
   observability = var.observability
   metrics_query = local.metrics_enabled ? { api = "prometheus-http-v1", url = module.metrics[0].query_url } : { api = null, url = null }
-  # The collector archives to the ops bucket and the evaluator runs in the cluster. Only the Scaleway store takes
-  # object_retention, so OVHcloud applies no archive retention; no adapter implements search or Grafana yet.
+  # The collector archives to the ops bucket and the evaluator runs in the cluster. OVHcloud's
+  # buckets get the retention rules too, but its Job only warns when they are refused, and no live deployment has shown
+  # them yet, so the contract does not promise them (#2158). No adapter implements search or Grafana yet.
   observability_support = {
     logs_archive           = true
     logs_archive_retention = (var.cloud_provider == "scaleway") # parentheses: olf's HCL parser needs them here
