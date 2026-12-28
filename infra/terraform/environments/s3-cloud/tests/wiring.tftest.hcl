@@ -361,6 +361,11 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
     )
     error_message = "stage services at <service>-<stage>.<base_domain>, the one shared Trino under its contract ref shared/query, the portal on the base domain, no Superset where analytics is off"
   }
+
+  assert {
+    condition     = [for ref, route in local.ingress_routes : ref if try(route.buffered, false)] == ["shared/query"]
+    error_message = "Traefik buffers Trino's route and no other: the rest may stream"
+  }
 }
 
 run "superset_signs_visitors_in_as_admin_without_an_issuer" {

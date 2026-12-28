@@ -106,6 +106,11 @@ run "dex_serves_person_queries" {
   }
 
   assert {
+    condition     = [for ref, route in local.ingress_routes : ref if try(route.buffered, false)] == ["stage/dev/query", "stage/dev/query_api", "stage/prod/query", "stage/prod/query_api"]
+    error_message = "Traefik buffers Trino's routes and no other: the rest may stream"
+  }
+
+  assert {
     condition     = jsondecode(module.platform_api[0].settings_json).public_origin == "https://olf.localhost"
     error_message = "public_origin must carry the route scheme and the base domain"
   }
