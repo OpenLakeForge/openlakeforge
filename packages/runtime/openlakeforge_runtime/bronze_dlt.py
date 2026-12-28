@@ -13,7 +13,7 @@ from __future__ import annotations
 import inspect
 import os
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -36,6 +36,7 @@ def _refuse_deep_lists(value: Any, lists: int = 0) -> Any:
     An object in between resets the count, as it does in orjson.
     shortcut: does not look inside models or dataclasses, extend it if a connector yields them with free-form fields.
     """
+    children: Iterable[Any]
     if isinstance(value, dict):
         children, lists = value.values(), 0
     elif isinstance(value, list | tuple):
