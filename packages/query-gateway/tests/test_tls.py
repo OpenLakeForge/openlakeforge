@@ -11,6 +11,7 @@ import ssl
 import subprocess
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import duckdb
@@ -23,6 +24,20 @@ from openlakeforge_query_gateway.tls import TlsConnector, TlsForwarder
 pytestmark = pytest.mark.skipif(
     shutil.which("openssl") is None, reason="the openssl command is needed to make certificates"
 )
+
+
+def _connection_threads() -> list[threading.Thread]:
+    return [t for t in threading.enumerate() if t.name == "tls-forwarder-conn"]
+
+
+@pytest.fixture(autouse=True)
+def _no_relay_outlives_its_test() -> Iterator[None]:
+    """A relay ends up to 0.5 s after its forwarder closes. The next test would count it as its own."""
+    yield
+    deadline = time.monotonic() + 5
+    while _connection_threads() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert _connection_threads() == []
 
 
 def _certificate(directory: Path, name: str) -> tuple[Path, Path]:
@@ -78,10 +93,6 @@ def test_closing_the_forwarder_ends_its_accept_thread(tmp_path: Path) -> None:
     forwarder.close()
     forwarder.thread.join(1.0)
     assert not forwarder.thread.is_alive()
-
-
-def _connection_threads() -> list[threading.Thread]:
-    return [t for t in threading.enumerate() if t.name == "tls-forwarder-conn"]
 
 
 def test_a_request_sent_after_the_pod_sent_session_tickets_is_still_forwarded(tmp_path: Path) -> None:
