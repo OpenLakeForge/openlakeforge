@@ -159,6 +159,57 @@ def test_a_log_shipped_during_the_restore_is_kept_and_any_other_extra_object_is_
     }
 
 
+def _backup_with_alerts(backup: Backup, ops: str) -> dict[str, int]:
+    """Add an ops bucket whose alert objects are the ones the evaluator had when the backup was taken."""
+    held = {
+        "activations/dev/ACTIVE.json": 6,
+        "alerts/history/v1/date=2026-12-27/old-opened.json": 3,
+        "alerts/state/v1/policy/dev.json": 5,
+        "alerts/state/v1/state.json": 10,
+    }
+    for key, size in held.items():
+        path = backup.directory / "objects" / ops / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * size)
+    (backup.directory / "objects" / f"{ops}.inventory.json").write_text(json.dumps(held))
+    backup.write(buckets=(BucketCopy(ops, len(held), sum(held.values()), f"objects/{ops}.inventory.json"),))
+    return held
+
+
+def test_alerts_opened_since_the_backup_stay_in_the_evaluators_state(plane: DataPlane, backup: Backup) -> None:
+    ops = "openlakeforge-ops"
+    held = _backup_with_alerts(backup, ops)
+    opened = {"alerts/state/v1/state.json": 99, "alerts/history/v1/date=2026-12-28/new-opened.json": 4}
+    plane.s3.objects = {ops: {**opened, "activations/dev/stray.json": 1}}
+
+    _upload_objects(backup.directory, _manifest(backup), SHARED, {**_STORE, "OPENLAKEFORGE_OPS_BUCKET_NAME": ops})
+
+    assert plane.s3.objects == {ops: {**held, **opened}}
+
+
+def test_a_stack_without_alert_state_gets_the_backups_even_if_the_evaluator_then_rewrites_it(
+    plane: DataPlane, backup: Backup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ops = "openlakeforge-ops"
+    held = _backup_with_alerts(backup, ops)
+    state = "alerts/state/v1/state.json"
+    upload = plane.s3.upload_file
+    restored: list[int] = []
+
+    def evaluate_after_upload(filename: str, bucket: str, key: str) -> None:
+        upload(filename, bucket, key)
+        if key == state:
+            restored.append(plane.s3.objects[bucket][key])
+            plane.s3.objects[bucket][key] = 42
+
+    monkeypatch.setattr(plane.s3, "upload_file", evaluate_after_upload)
+
+    _upload_objects(backup.directory, _manifest(backup), SHARED, {**_STORE, "OPENLAKEFORGE_OPS_BUCKET_NAME": ops})
+
+    assert restored == [held[state]]
+    assert plane.s3.objects == {ops: {**held, state: 42}}
+
+
 def test_an_object_that_cannot_be_deleted_fails_the_restore_naming_it(plane: DataPlane, backup: Backup) -> None:
     plane.s3.objects[_SILVER] = {"post-backup.csv": 5}
     plane.s3.undeletable = {"post-backup.csv"}

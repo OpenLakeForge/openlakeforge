@@ -27,6 +27,10 @@ for how a release is cut and verified.
 - `olf infra deploy` and `olf infra restore` no longer stop when one connection to the Kubernetes API is lost,
   for example on `Unable to connect to the server: dial tcp ... i/o timeout`. olf now runs a `kubectl` command up
   to three times when it could not connect. A command that may have reached the cluster is never repeated.
+- `olf infra restore` no longer forgets alerts opened since the backup. It put the backup's copy of the
+  alert state over the current one, so an alert opened while the restore had services stopped was never
+  closed and its GitHub discussion stayed open. The current state and the alert history are now kept,
+  and an alert evaluation during the restore can no longer fail it (#339).
 
 ## [0.9.0-beta.1] - 2026-12-28
 
