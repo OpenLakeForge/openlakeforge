@@ -17,9 +17,24 @@ data "kubernetes_endpoints_v1" "apiserver" {
   }
 }
 
+# Kapsule can move the API endpoint inside the cluster's private network without a deploy, so the whole range is allowed
+# below. The OVHcloud foundation has no private network.
+data "scaleway_vpc_private_network" "cluster" {
+  count              = var.cloud_provider == "scaleway" ? 1 : 0
+  private_network_id = local.foundation_contract.private_network_id
+}
+
 data "kubernetes_nodes" "all" {}
 
 locals {
+  apiserver_cidrs = concat(
+    [for ip in concat(
+      [data.kubernetes_service_v1.apiserver.spec[0].cluster_ip],
+      flatten([for subset in data.kubernetes_endpoints_v1.apiserver.subset : [for address in subset.address : address.ip]]),
+    ) : "${ip}/32"],
+    flatten([for network in data.scaleway_vpc_private_network.cluster : network.ipv4_subnet[*].subnet]),
+  )
+
   network_flows = yamldecode(file("${path.root}/../../../../release/network-flows.yaml"))
 
   # A workload's policy is rendered only if the workload is deployed. Names not listed are always deployed.
@@ -135,11 +150,6 @@ module "network_policy" {
   node_cidrs = [
     for node in data.kubernetes_nodes.all.nodes : "${one([for a in node.status[0].addresses : a.address if a.type == "InternalIP"])}/32"
   ]
-  apiserver_cidrs = [
-    for ip in concat(
-      [data.kubernetes_service_v1.apiserver.spec[0].cluster_ip],
-      flatten([for subset in data.kubernetes_endpoints_v1.apiserver.subset : [for address in subset.address : address.ip]]),
-    ) : "${ip}/32"
-  ]
-  internal_cidrs = local.providers[var.cloud_provider].internal_cidrs
+  apiserver_cidrs = local.apiserver_cidrs
+  internal_cidrs  = local.providers[var.cloud_provider].internal_cidrs
 }
