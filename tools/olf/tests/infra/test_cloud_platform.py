@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -8,7 +9,7 @@ from _cloud_support import FakeCloudBackend
 from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext, Profile
-from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
 from olf.common.profile import Provider
 from olf.common.tooling.process import CommandResult
 from olf.infra.deployment.cloud import platform
@@ -201,6 +202,48 @@ def test_platform_up_uses_backend_apply_variables_and_var_file(tmp_path: Path) -
     assert "platform_apply_variables" in backend.calls
     apply_call = next(c for c in runner.calls if c.argv[0] == "terraform" and c.argv[2:3] == ["apply"])
     assert "-var=namespace=olf-dev" in apply_call.argv
+
+
+def test_a_retry_repairs_the_null_identity_the_failed_attempt_left_in_the_remote_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(platform, "init_terraform", lambda *args, **kwargs: None)  # it would reach the state bucket
+    context = DeploymentContext.aws(repo_root=tmp_path, profile=Profile.SLIM)
+    config = CloudDeploymentConfig.from_environment({"AWS_UP_RETRY_DELAY_SECONDS": "0"}, context=context)
+    config.paths.helm_cache_dir.mkdir(parents=True, exist_ok=True)
+    config.charts["trino"].package_path.write_text("cached")
+    config.charts["dagster"].package_path.write_text("cached")
+    config.paths.platform_terraform_dir.mkdir(parents=True, exist_ok=True)
+    (config.paths.platform_terraform_dir / "backend.tf").write_text("")
+    entry = {"attributes": {"id": "olf-system/portal"}, "status": "tainted"}
+    null = {"api_version": None, "kind": None, "name": None, "namespace": None}
+
+    def state(serial: int, instance: dict) -> dict:
+        resource = {"mode": "managed", "type": "kubernetes_deployment_v1", "name": "portal", "instances": [instance]}
+        return {"lineage": "abc", "serial": serial, "resources": [resource]}
+
+    class _RemoteRunner(_PlatformScriptedRunner):
+        remote: dict = {}
+        applied: list[dict] = []
+
+        def run(self, command, **kwargs):  # type: ignore[override]
+            result = super().run(command, **kwargs)
+            argv = self.calls[-1].argv
+            if argv[0] == "terraform" and argv[2:4] == ["state", "pull"]:
+                return _ok(json.dumps(self.remote) if self.remote else "")
+            if argv[0] == "terraform" and argv[2:4] == ["state", "push"]:
+                self.remote = json.loads(Path(argv[4]).read_text())
+            if argv[0] == "terraform" and argv[2] == "apply":
+                self.applied.append(self.remote)
+                if len(self.applied) == 1:
+                    self.remote = state(4, {**entry, "identity": null})
+                    raise CommandExecutionError(argv, 1, stderr="Waiting for rollout to finish")
+            return result
+
+    runner = _RemoteRunner()
+    platform.platform_up(config, _toolkit(runner), FakeCloudBackend(scope="aws"), _FACTS, env={})
+
+    assert runner.applied == [{}, state(5, entry)]
 
 
 def test_platform_guards_use_the_foundation_kube_context(tmp_path: Path) -> None:

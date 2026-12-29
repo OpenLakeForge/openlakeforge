@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +63,29 @@ def test_platform_down_runs_the_destroy_hook_before_terraform_destroy(tmp_path: 
 
     assert destroyed_at_hook == [False]
     assert destroyed()
+
+
+def test_platform_down_repairs_a_null_identity_before_the_destroy(tmp_path: Path) -> None:
+    """AWS and Azure keep the platform state in a file, which `terraform state pull` cannot be pointed at."""
+    config = _config(tmp_path)
+    null = {"api_version": None, "kind": None, "name": None, "namespace": None}
+    resource = {"mode": "managed", "type": "kubernetes_deployment_v1", "name": "portal"}
+    config.paths.platform_state_path.parent.mkdir(parents=True, exist_ok=True)
+    config.paths.platform_state_path.write_text(
+        json.dumps({"serial": 1, "resources": [{**resource, "instances": [{"identity": null, "attributes": {}}]}]})
+    )
+    seen: list[dict] = []
+
+    class _DestroyRunner(RecordingRunner):
+        def run(self, command: Any, **kwargs: Any) -> CommandResult:  # type: ignore[override]
+            result = super().run(command, **kwargs)
+            if self.calls[-1].argv[0] == "terraform" and "destroy" in self.calls[-1].argv:
+                seen.append(json.loads(config.paths.platform_state_path.read_text()))
+            return result
+
+    teardown.platform_down(config, _toolkit(_DestroyRunner(_ok())), FakeCloudBackend(scope="aws"), _FACTS, env={})
+
+    assert seen == [{"serial": 2, "resources": [{**resource, "instances": [{"attributes": {}}]}]}]
 
 
 class _Cluster(RecordingRunner):

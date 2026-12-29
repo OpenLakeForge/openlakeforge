@@ -20,6 +20,7 @@ from olf.infra.deployment.cloud.address import release_public_address
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform
+from olf.infra.deployment.state_repair import repair_null_identities
 
 # The providers on the s3-cloud root, whose bucket destroy checks or needs empty.
 _S3_CLOUD_SCOPES = ("scaleway", "ovhcloud")
@@ -111,6 +112,7 @@ def platform_down(
     log.step(f"Destroying Terraform {backend.scope} platform...")
     variables = {**backend.platform_destroy_variables(config, facts), **(extra_variables or {})}
     init_terraform(config, tools, platform_dir, env=env)
+    repair_null_identities(config.paths, tools, env=env)
     tools.terraform.destroy(platform_dir, variables=variables, env=env)
     release_public_address(config, tools, facts, env=env)
     backend.after_platform_destroy(config, tools, facts, empty_buckets=empty_buckets, env=env)
