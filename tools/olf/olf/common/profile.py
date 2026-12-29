@@ -24,7 +24,6 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
-from openlakeforge_core import validate_cron
 from openlakeforge_core.maintenance import MAINTENANCE_DEFAULTS, MAINTENANCE_LAYERS, MAINTENANCE_MINIMUMS
 from openlakeforge_core.stages import StageName
 
@@ -550,8 +549,8 @@ class DeploymentProfile:
     query_engine: QueryEngine = QueryEngine.TRINO
     compute_engine: ComputeEngine = ComputeEngine.TRINO
     maintenance_engine: MaintenanceEngine = MaintenanceEngine.BERGMAN
-    # Layer to the settings the profile gives it, and `schedule` to its cron; the job's defaults fill the rest.
-    maintenance_settings: Mapping[str, Mapping[str, int | bool] | str] = dataclass_field(default_factory=dict)
+    # Layer to the settings the profile gives it; the job's defaults fill the rest.
+    maintenance_settings: Mapping[str, Mapping[str, int | bool]] = dataclass_field(default_factory=dict)
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
     jobs_size: Size = Size.SMALL
@@ -615,7 +614,7 @@ class DeploymentTopology:
     query_engine: QueryEngine = QueryEngine.TRINO
     compute_engine: ComputeEngine = ComputeEngine.TRINO
     maintenance_engine: MaintenanceEngine = MaintenanceEngine.BERGMAN
-    maintenance_settings: Mapping[str, Mapping[str, int | bool] | str] = dataclass_field(default_factory=dict)
+    maintenance_settings: Mapping[str, Mapping[str, int | bool]] = dataclass_field(default_factory=dict)
     # The largest enabled stage's size, for the s3-cloud root's one shared Trino.
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
@@ -1177,8 +1176,7 @@ def _compute_engine(spec: Mapping[str, Any], provider: Provider, *, source: str)
 
 def _maintenance_engine(spec: Mapping[str, Any], provider: Provider, *, source: str) -> MaintenanceEngine:
     if isinstance(spec.get("maintenance"), Mapping):
-        allowed = {"engine", "schedule", *MAINTENANCE_LAYERS}
-        _forbid_unexpected(spec["maintenance"], allowed, where=f"{source}: spec.maintenance")
+        _forbid_unexpected(spec["maintenance"], {"engine", *MAINTENANCE_LAYERS}, where=f"{source}: spec.maintenance")
     in_pod = provider in _IN_POD_ENGINE_PROVIDERS
     default = MaintenanceEngine.BERGMAN if in_pod else MaintenanceEngine.TRINO
     engine = _engine(spec, "maintenance", MaintenanceEngine, source=source, default=default)
@@ -1191,20 +1189,11 @@ def _maintenance_engine(spec: Mapping[str, Any], provider: Provider, *, source: 
     return engine
 
 
-def _maintenance_settings(spec: Mapping[str, Any], *, source: str) -> dict[str, dict[str, int | bool] | str]:
-    """What `spec.maintenance` sets beside the engine, and nothing it leaves out: the job owns the defaults."""
-    maintenance = spec.get("maintenance", {})
-    settings: dict[str, dict[str, int | bool] | str] = {}
-    if "schedule" in maintenance:
-        schedule = maintenance["schedule"]
-        if problem := validate_cron(schedule):
-            raise DeploymentProfileError(
-                f"{source}: spec.maintenance.schedule is not a valid 5-field cron expression ({problem}), "
-                f"got {schedule!r}"
-            )
-        settings["schedule"] = schedule
+def _maintenance_settings(spec: Mapping[str, Any], *, source: str) -> dict[str, dict[str, int | bool]]:
+    """What `spec.maintenance.<layer>` sets, and nothing it leaves out: the job owns the defaults."""
+    settings: dict[str, dict[str, int | bool]] = {}
     for layer in MAINTENANCE_LAYERS:
-        document = maintenance.get(layer, {})
+        document = spec.get("maintenance", {}).get(layer, {})
         where = f"{source}: spec.maintenance.{layer}"
         if not isinstance(document, Mapping):
             raise DeploymentProfileError(f"{where} must be an object")

@@ -19,9 +19,9 @@ for how a release is cut and verified.
 
 ### Added
 
-- `spec.maintenance.schedule` sets when `iceberg_maintenance` runs on `prod`, as a five-field cron expression in UTC.
-  Tables loaded in small batches need it daily or more often. Without it nothing changes: Sundays at 04:00. The
-  schedule keeps the name `iceberg_maintenance_weekly`, so one you enabled stays enabled.
+- The optional `lakehouse_code/maintenance.yml` sets when `iceberg_maintenance` runs on `prod`, as a five-field cron
+  expression in UTC. Tables loaded in small batches need it daily or more often. Without the file nothing changes:
+  Sundays at 04:00. The schedule keeps the name `iceberg_maintenance_weekly`, so one you enabled stays enabled.
 
 ### Changed
 

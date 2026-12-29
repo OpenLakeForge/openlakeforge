@@ -45,7 +45,12 @@ from openlakeforge_core.job_profiles import (
     load_job_profiles,
     product_job_name,
 )
-from openlakeforge_core.maintenance import MAINTENANCE_DEFAULTS, MAINTENANCE_LAYERS, MAINTENANCE_SETTINGS_ENV
+from openlakeforge_core.maintenance import (
+    MAINTENANCE_DEFAULTS,
+    MAINTENANCE_LAYERS,
+    MAINTENANCE_SETTINGS_ENV,
+    load_maintenance_schedule,
+)
 from openlakeforge_core.run_usage import DBT_OP_SUFFIX
 
 from openlakeforge_runtime import gold_maintenance, iceberg_maintenance
@@ -129,7 +134,6 @@ PRODUCT_TAG = "openlakeforge/product"
 # production-shaped daily workload against the DEV catalog.
 _SCHEDULED_STAGES = frozenset({"prod"})
 _DAILY_SCHEDULE_CRON = "0 3 * * *"
-_MAINTENANCE_SCHEDULE_CRON = "0 4 * * 0"
 
 
 @dataclass(frozen=True)
@@ -500,18 +504,13 @@ def _silver_schemas() -> list[str]:
     return [f"{prefix}{domain.silver_namespace}" for domain in inventory_for(_LAKEHOUSE_CODE_ROOT).domains]
 
 
-def _maintenance_profile() -> dict[str, Any]:
-    """What `spec.maintenance` of the Deployment Profile sets, as activation passes it."""
-    return json.loads(os.environ.get(MAINTENANCE_SETTINGS_ENV) or "{}")
-
-
 @op(config_schema=_MAINTENANCE_CONFIG)
 def maintain_iceberg(context) -> None:
     config = context.op_config
     layers = [layer for layer in MAINTENANCE_LAYERS if layer in config["layers"]]
     if not layers or set(config["layers"]) - set(MAINTENANCE_LAYERS):
         raise Failure(f"layers must name silver, gold or both, not {config['layers']}")
-    profile = _maintenance_profile()
+    profile = json.loads(os.environ.get(MAINTENANCE_SETTINGS_ENV) or "{}")
     by_hand = {key: value for key, value in config.items() if key != "layers"}
     settings = {layer: {**MAINTENANCE_DEFAULTS, **profile.get(layer, {}), **by_hand} for layer in layers}
     for layer in layers:
@@ -583,7 +582,7 @@ def build_maintenance_definitions(*, stage: str | None = None) -> Definitions:
                 # Dagster keeps the on/off state under this name: renaming it would turn off a schedule someone enabled.
                 name=f"{maintenance_job.name}_weekly",
                 job=maintenance_job,
-                cron_schedule=_maintenance_profile().get("schedule", _MAINTENANCE_SCHEDULE_CRON),
+                cron_schedule=load_maintenance_schedule(_LAKEHOUSE_CODE_ROOT),
                 execution_timezone="UTC",
                 default_status=DefaultScheduleStatus.STOPPED,
             )

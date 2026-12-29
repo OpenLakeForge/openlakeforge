@@ -39,8 +39,7 @@ AWS and Azure; where each is accepted is in the
 [reference](../reference/deployment-profile.md#specqueryengine-and-speccomputeengine).
 `spec.maintenance.engine` chooses what maintains the Iceberg tables: `bergman`,
 or the `trino` the stack already deploys (ADR 0025). `spec.maintenance.silver`
-and `.gold` set what each layer keeps, and `.schedule` when the job runs on
-`prod`. Enforced by:
+and `.gold` set what each layer keeps. Enforced by:
 `tools/olf/olf/common/profile.py`.
 
 **D2. `spec.provider.type` selects a deployment target and the default adapter
@@ -254,4 +253,3 @@ build: `spec.cluster.nodes` (#1932), `spec.images` (#1934) and
 - 2026-12-27: Consequences: `olf infra deploy` reads `spec.project`.
 - 2026-12-27 (#173): D1: `spec.maintenance.engine` added.
 - 2026-12-27 (#2177): D1: maintenance settings per layer.
-- 2026-12-29: D1: `spec.maintenance.schedule` added.

@@ -14,7 +14,7 @@ already define. Domains and products are the one thing nothing else knows.
 
 ## Decision
 
-**D1. A project has four descriptors.** Each has a closed JSON Schema and a
+**D1. A project has five descriptors.** Each has a closed JSON Schema and a
 typed model. Field-by-field reference: [Descriptor reference](../reference/descriptors.md).
 Enforced by: `olf check contracts`.
 
@@ -24,6 +24,7 @@ Enforced by: `olf check contracts`.
 | `Source` (`openlakeforge.io/v1beta1`) | `lakehouse_code/bronze/<source>/source.yaml`, one per source | A Bronze source and the resources it exposes |
 | `AlertPolicy` (`openlakeforge.io/v1beta1`) | `lakehouse_code/alerts.yml`, optional, one per project | Which conditions alert for which products and stages, and through which routes (ADR 0023) |
 | `JobProfiles` (`openlakeforge.io/v1beta1`) | `lakehouse_code/jobs.yml`, optional, one per project | The CPU and memory of each Dagster job, per stage: a named size, and the resources of its run pod, Floe Jobs and dbt step (ADR 0006 D10) |
+| `MaintenancePolicy` (`openlakeforge.io/v1beta1`) | `lakehouse_code/maintenance.yml`, optional, one per project | When the `iceberg_maintenance` job runs on `prod` |
 
 **D2. A table belongs to a domain or product by its schema, not by a list.** A
 product's `id` is its only identity and is unique across the lakehouse.
@@ -125,3 +126,4 @@ commands in `tools/olf/olf/common/scaffold/`.
 - 2026-12-16: D1: `jobs.yml` is the fourth descriptor.
 - 2026-12-18 (#1944): D1: `jobs.yml` sizes each Dagster job by name, not each
   source, domain and product.
+- 2026-12-29: D1: `maintenance.yml` is the fifth descriptor.

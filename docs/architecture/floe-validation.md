@@ -165,9 +165,8 @@ The Deployment Profile chooses what does the work, with
 The job exists on every stage. Its `iceberg_maintenance_weekly` schedule
 exists only on `prod` and is `STOPPED`, like the product schedules above. It is
 set for Sundays at 04:00 UTC;
-[`spec.maintenance.schedule`](../reference/deployment-profile.md#specmaintenanceschedule)
-changes the time and keeps the name. Start the job from the Dagster UI, or enable
-the schedule.
+[`maintenance.yml`](../reference/descriptors.md#maintenanceyml) changes the time
+and keeps the name. Start the job from the Dagster UI, or enable the schedule.
 
 Set the last four keys below for each layer, for every run, in the Deployment Profile:
 [`spec.maintenance.silver` and `spec.maintenance.gold`](../reference/deployment-profile.md#specmaintenancesilver-and-specmaintenancegold).

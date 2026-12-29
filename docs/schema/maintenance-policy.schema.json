@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openlakeforge.io/schemas/maintenance-policy/v1beta1",
+  "title": "OpenLakeForge maintenance policy",
+  "description": "The optional descriptor at lakehouse_code/maintenance.yml: when the iceberg_maintenance job runs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind"],
+  "properties": {
+    "apiVersion": { "const": "openlakeforge.io/v1beta1" },
+    "kind": { "const": "MaintenancePolicy" },
+    "schedule": {
+      "type": "string",
+      "pattern": "^\\s*\\S+(\\s+\\S+){4}\\s*$",
+      "default": "0 4 * * 0",
+      "description": "Five-field cron expression, in UTC. The schedule exists on prod only and is stopped until enabled in Dagster."
+    }
+  }
+}

@@ -387,8 +387,7 @@ def _maintenance_metadata(result) -> dict:
     return {key: value.value for key, value in output.step_output_data.metadata.items()}
 
 
-def test_the_maintenance_job_is_scheduled_only_in_prod_and_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OPENLAKEFORGE_MAINTENANCE_SETTINGS", raising=False)
+def test_the_maintenance_job_is_scheduled_only_in_prod_and_stopped() -> None:
     for stage in ("dev", "uat", ""):
         definitions = product_dagster.build_maintenance_definitions(stage=stage)
         assert definitions.resolve_job_def("iceberg_maintenance")
@@ -400,8 +399,13 @@ def test_the_maintenance_job_is_scheduled_only_in_prod_and_stopped(monkeypatch: 
     assert schedule.default_status == DefaultScheduleStatus.STOPPED
 
 
-def test_a_schedule_from_the_profile_keeps_the_name_and_stays_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OPENLAKEFORGE_MAINTENANCE_SETTINGS", json.dumps({"schedule": "30 2 * * *"}))
+def test_the_projects_maintenance_schedule_keeps_the_name_and_stays_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "maintenance.yml").write_text(
+        "apiVersion: openlakeforge.io/v1beta1\nkind: MaintenancePolicy\nschedule: 30 2 * * *\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(product_dagster, "_LAKEHOUSE_CODE_ROOT", tmp_path)
 
     assert not product_dagster.build_maintenance_definitions(stage="dev").schedules
     (schedule,) = product_dagster.build_maintenance_definitions(stage="prod").schedules

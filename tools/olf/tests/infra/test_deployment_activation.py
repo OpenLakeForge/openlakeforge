@@ -655,7 +655,7 @@ def test_the_pods_get_the_maintenance_settings_of_the_profile_and_new_ones_roll_
     harness.deploy("dev")
     assert settings() == []
     local = DeploymentContext.local
-    chosen = {"schedule": "0 4 * * *", "gold": {"older_than_days": 30}}
+    chosen = {"gold": {"older_than_days": 30}}
 
     def with_settings(**kwargs) -> DeploymentContext:
         return local(**{**kwargs, "topology": replace(kwargs["topology"], maintenance_settings=chosen)})
