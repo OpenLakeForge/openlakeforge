@@ -1,12 +1,15 @@
 import base64
 import json
 import os
+import re
 import socket
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
+from _tooling_support import write_flaky_kubectl
 
 from olf.common.deployment.errors import ToolchainError
 from olf.common.tooling.kubectl import Kubectl
@@ -299,6 +302,54 @@ def test_kubectl_uncaptured_output_reaches_the_terminal(capfd: pytest.CaptureFix
     out, err = capfd.readouterr()
     assert "args: --context ctx apply -f x" in out
     assert "err" in err
+
+
+@pytest.fixture
+def lost_connection(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[..., Path]:
+    """Make kubectl fail with the given stderr (once by default); returns the file that holds a line per run."""
+    monkeypatch.setenv("KUBE_CONTEXT", "ctx")
+    monkeypatch.setattr("olf.common.tooling.retry.time.sleep", lambda _seconds: None)
+
+    def install(stderr: str, *, failures: int = 1) -> Path:
+        script, runs = write_flaky_kubectl(tmp_path, stderr=stderr, failures=failures)
+        monkeypatch.setattr(k8s, "_kubectl_executable", lambda: str(script))
+        return runs
+
+    return install
+
+
+DIAL_TIMEOUT = "Unable to connect to the server: dial tcp 203.0.113.7:6443: i/o timeout"
+
+
+def test_a_scale_survives_one_lost_connection(lost_connection: Callable[..., Path]) -> None:
+    runs = lost_connection(DIAL_TIMEOUT)
+
+    k8s._kubectl(["scale", "deployment/d", "--replicas=0", "-n", "n"])
+
+    assert runs.read_text().splitlines() == ["--context ctx scale deployment/d --replicas=0 -n n"] * 2
+
+
+def test_a_lost_connection_that_stays_lost_raises_the_original_message(lost_connection: Callable[..., Path]) -> None:
+    lost_connection(DIAL_TIMEOUT, failures=99)
+
+    with pytest.raises(k8s.KubectlError, match=re.escape(DIAL_TIMEOUT)):
+        k8s._kubectl(["scale", "deployment/d", "--replicas=0", "-n", "n"])
+
+
+def test_a_command_in_a_pod_is_run_again_only_when_it_never_started(
+    lost_connection: Callable[..., Path], tmp_path: Path
+) -> None:
+    dump = tmp_path / "dump"
+    dump.write_bytes(b"dump")
+    runs = lost_connection(DIAL_TIMEOUT)
+    k8s.exec_in_pod("p", "n", ["pg_restore"], container="c", stdin_path=dump)
+    assert len(runs.read_text().splitlines()) == 2
+
+    runs.unlink()
+    lost_connection("error: EOF")
+    with pytest.raises(k8s.KubectlError, match="error: EOF"):
+        k8s.exec_in_pod("p", "n", ["pg_restore"], container="c", stdin_path=dump)
+    assert len(runs.read_text().splitlines()) == 1
 
 
 @pytest.mark.parametrize("returncode", [0, 1])

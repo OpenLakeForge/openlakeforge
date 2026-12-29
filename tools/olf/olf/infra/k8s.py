@@ -25,7 +25,7 @@ from cryptography import x509
 from cryptography.x509.oid import NameOID
 
 from olf.common.deployment.errors import CommandExecutionError
-from olf.common.tooling.kubectl import READ_REQUEST_TIMEOUT, Kubectl
+from olf.common.tooling.kubectl import CONNECTION_RETRY, READ_REQUEST_TIMEOUT, Kubectl, retry_if_never_sent
 from olf.common.tooling.process import STDOUT, Popen, ProcessRunner, TimeoutExpired, unsets_of
 from olf.common.tooling.resolver import build_resolver
 from olf.common.tooling.toolkit import Toolkit
@@ -111,7 +111,15 @@ def _kubectl(
 ) -> str:
     command = _resolved_kubectl_argv(args, kube_context=kube_context, environ=environ)
     # Uncaptured output still reaches the terminal: ProcessRunner tees it when streaming.
-    result = ProcessRunner().run(command, check=False, stream_output=not capture, env=environ, unset=unsets_of(environ))
+    result = ProcessRunner().run(
+        command,
+        check=False,
+        stream_output=not capture,
+        env=environ,
+        unset=unsets_of(environ),
+        retry_policy=CONNECTION_RETRY,
+        retry_if=retry_if_never_sent,
+    )
     if check and result.returncode != 0:
         detail = (result.stderr or "").strip()
         raise KubectlError(f"{' '.join(command)} failed: {detail}")
@@ -433,7 +441,15 @@ def exec_in_pod(
     command = _resolved_kubectl_argv(
         ["exec", "-i", pod, "-n", namespace, "-c", container, "--", *argv], environ=environ
     )
-    result = ProcessRunner().run(command, check=False, env=environ, unset=unsets_of(environ), stdin_path=stdin_path)
+    result = ProcessRunner().run(
+        command,
+        check=False,
+        env=environ,
+        unset=unsets_of(environ),
+        stdin_path=stdin_path,
+        retry_policy=CONNECTION_RETRY,
+        retry_if=retry_if_never_sent,
+    )
     if result.returncode != 0:
         raise KubectlError(f"{argv[0]} in {namespace}/{pod} failed: {(result.stderr or '').strip()[-2000:]}")
 
