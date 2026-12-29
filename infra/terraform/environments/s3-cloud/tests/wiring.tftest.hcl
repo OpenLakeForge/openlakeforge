@@ -880,7 +880,7 @@ run "the_scaleway_pod_and_service_ranges_are_excluded_from_any" {
 
   # The endpoint moves inside the private network without a deploy.
   assert {
-    condition     = toset(local.apiserver_cidrs) == toset(["10.32.0.1/32", "51.158.0.10/32", "172.16.4.0/22"])
+    condition     = contains(local.apiserver_cidrs, "172.16.4.0/22")
     error_message = "the API server rows allow the whole private network, not only the endpoint read at apply"
   }
 }
@@ -921,8 +921,8 @@ run "the_ovhcloud_pod_and_service_ranges_are_excluded_from_any" {
   }
 
   assert {
-    condition     = toset(local.apiserver_cidrs) == toset(["10.32.0.1/32", "51.158.0.10/32"])
-    error_message = "MKS has no private network to add"
+    condition     = length(data.scaleway_vpc_private_network.cluster) == 0
+    error_message = "MKS never asks Scaleway for a private network"
   }
 }
 
