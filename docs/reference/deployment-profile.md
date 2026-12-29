@@ -558,7 +558,7 @@ The setting does not start anything: the schedule stays `STOPPED` until you
 enable it in Dagster. It is always named `iceberg_maintenance_weekly`, whatever
 the cron, so changing the cron keeps it on or off as you left it. Leave enough
 time between two runs for one to finish, because nothing stops them from
-overlapping. After a change, run `olf project deploy --stage prod`.
+overlapping. After a change, run `olf project deploy` for `prod`.
 
 ### `spec.maintenance.silver` and `spec.maintenance.gold`
 
