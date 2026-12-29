@@ -17,6 +17,13 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Changed
+
+- The project-code image carries [Bergman](https://github.com/hupe1980/bergman) 0.8.0. A compaction now records
+  which files it replaced, so a Spark or Flink `DELETE`, `UPDATE` or `MERGE` that runs at the same time notices them
+  instead of leaving rows it should have deleted. A replaced data file is now deleted as soon as no remaining snapshot
+  reads it, where it used to stay until the snapshot that removed it expired too.
+
 ### Fixed
 
 - On `local` and `onprem`, a component that did not start in time no longer blocks every later

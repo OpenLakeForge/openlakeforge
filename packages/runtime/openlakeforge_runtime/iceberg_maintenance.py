@@ -19,7 +19,7 @@ _LIMITS = "[limits]\nmax_parallel_tables = 1\ncompaction_parallelism = 2\n"
 # dbt-polars leaves one manifest of deleted entries per build (apache/iceberg-python#4165), and only a merge drops them.
 # Bergman merges from this many small ones; its default, 100, is 14 weeks of daily builds.
 _MIN_MANIFESTS = 10
-# A dry-run scan reports its count only in this sentence (Bergman 0.7.0).
+# A dry-run scan reports its count only in this sentence (Bergman 0.8.0).
 _DRY_RUN_ORPHANS = re.compile(r"(\d+) orphans totalling ")
 
 
@@ -168,8 +168,7 @@ def maintain_tables(
         orphan_delay_days=orphan_delay_days,
         dry_run=dry_run,
     )
-    # One command per operation: within one, Bergman 0.7.0 keeps the table as it was before the first. The orphan scan
-    # then fails on the files the expiry just deleted, and the expiry miscounts after a compaction.
+    # One command per operation: if one exits without a report, the others still run.
     planning = "plan" if dry_run else "run"
     steps = [(planning, "compact")] if compact else []
     steps += [(planning, "rewrite-manifests"), (planning, "expire-snapshots"), ("run", "remove-orphans")]
