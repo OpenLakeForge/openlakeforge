@@ -38,7 +38,7 @@ def check_iceberg_maintenance(cfg: E2EConfig) -> None:
         # The last real run is the rerun an interrupted job relies on: it must find nothing left to do.
         for dry_run, rerun in _RUNS:
             # Bergman leaves a partition alone until its newest file is an hour old, so there compacting a fresh
-            # stack must change nothing. Trino would rewrite at once, so the project's own `compact` is overridden too.
+            # stack must change nothing. Trino would rewrite at once, so the profile's own `compact` is overridden too.
             compact = rerun and engine == "bergman"
             run_id, metadata = run_job(cfg, client, {"dry_run": dry_run, "compact": compact})
             if metadata.get("engine") != engine:
