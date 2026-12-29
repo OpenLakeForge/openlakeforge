@@ -18,6 +18,7 @@ from olf.common.deployment.errors import CommandExecutionError, DeploymentPrecon
 from olf.common.deployment.local.config import LocalDeploymentConfig
 from olf.common.profile import Provider
 from olf.common.tooling.process import CommandResult
+from olf.infra.deployment import state_repair
 from olf.infra.deployment.local import platform
 
 
@@ -598,13 +599,15 @@ def test_a_null_identity_is_dropped_and_the_rest_of_the_entry_is_kept() -> None:
     state = _deployment_state(_NULL_IDENTITY, tainted=True)
     state["resources"][0]["instances"][0]["identity_schema_version"] = 1
 
-    assert platform.drop_null_identities(state) == [f"{_PORTAL}[0]"]
+    assert state_repair.drop_null_identities(state) == [f"{_PORTAL}[0]"]
     # Still tainted, so the next apply replaces the Deployment that never rolled out and waits for it again.
     assert state == _deployment_state(None, tainted=True)
 
 
 def test_a_string_index_key_is_quoted_in_the_address() -> None:
-    assert platform.drop_null_identities(_deployment_state(_NULL_IDENTITY, index_key="dev")) == [f'{_PORTAL}["dev"]']
+    assert state_repair.drop_null_identities(_deployment_state(_NULL_IDENTITY, index_key="dev")) == [
+        f'{_PORTAL}["dev"]'
+    ]
 
 
 @pytest.mark.parametrize(
@@ -614,7 +617,7 @@ def test_a_string_index_key_is_quoted_in_the_address() -> None:
 def test_a_stored_or_absent_identity_is_left_alone(identity: dict | None) -> None:
     state = _deployment_state(identity)
 
-    assert platform.drop_null_identities(state) == []
+    assert state_repair.drop_null_identities(state) == []
     assert state == _deployment_state(identity)
 
 
@@ -671,7 +674,9 @@ def test_a_remote_state_is_pushed_one_serial_on_only_when_it_was_repaired(
             return super().run(command, **kwargs)
 
     runner = _RemoteRunner(namespace_exists=False, seaweedfs_in_state=True)
-    platform.repair_null_identities(config, _toolkit(runner), env={})
+    config.paths.platform_terraform_dir.mkdir(parents=True)
+    (config.paths.platform_terraform_dir / "backend.tf").write_text("")
+    state_repair.repair_null_identities(config.paths, _toolkit(runner), env={})
 
     assert [state["serial"] for state in pushed] == serials
     assert all(state == {**_deployment_state(None), "lineage": "abc", "serial": 5} for state in pushed)
