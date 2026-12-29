@@ -1175,8 +1175,8 @@ def _maintenance_engine(spec: Mapping[str, Any], provider: Provider, *, source: 
     if isinstance(document := spec.get("maintenance"), Mapping):
         if moved := [layer for layer in MAINTENANCE_LAYERS if layer in document]:
             raise DeploymentProfileError(
-                f"{source}: spec.maintenance no longer holds {' or '.join(moved)}: move it, unchanged, to the top level "
-                f"of the project's lakehouse_code/{MAINTENANCE_POLICY_FILE}"
+                f"{source}: spec.maintenance no longer holds {' or '.join(moved)}: move it, unchanged, to the top "
+                f"level of the project's lakehouse_code/{MAINTENANCE_POLICY_FILE}"
             )
         _forbid_unexpected(document, {"engine"}, where=f"{source}: spec.maintenance")
     in_pod = provider in _IN_POD_ENGINE_PROVIDERS

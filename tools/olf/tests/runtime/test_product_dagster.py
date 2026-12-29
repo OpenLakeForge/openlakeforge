@@ -29,8 +29,8 @@ from dagster import (
 )
 from openlakeforge_core import FULL_REFRESH_TAG, full_refresh_tags
 from openlakeforge_core.job_profiles import JobResources, JobSize, SizeCatalog
-from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome, QualityResult
 from openlakeforge_core.maintenance import MaintenancePolicy
+from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome, QualityResult
 from openlakeforge_runtime import product_dagster, run_evidence
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
 from openlakeforge_runtime.dbt_quality import DbtRunEvidence
