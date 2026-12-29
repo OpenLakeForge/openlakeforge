@@ -1,7 +1,7 @@
 """The Iceberg maintenance job: its settings per layer, from the Deployment Profile, and its schedule, from the project.
 
-The schedule is in the optional ``MaintenancePolicy`` descriptor at ``lakehouse_code/maintenance.yml``, which the runtime
-reads from the image.
+The schedule is in the optional ``MaintenancePolicy`` descriptor at ``lakehouse_code/maintenance.yml``. The runtime
+reads it from the image.
 """
 
 from __future__ import annotations
