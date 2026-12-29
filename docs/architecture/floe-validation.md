@@ -249,7 +249,7 @@ Gold on Polars.
 
 The full e2e suite (`olf infra e2e run --suite full`) launches the job
 three times through Dagster: `dry_run: true`, then `false`, then `false` again
-with `compact: true` when the engine is Bergman, with the profile's retention. It
+with `compact: true` when the engine is Bergman, with the project's retention. It
 checks that the run used the profile's engine, that every Silver and Gold table has a result and
 no `error`, that a dry run removes no snapshot, that a real run removes only
 those it reports, and that no run changes a row count. A freshly deployed stack
@@ -306,7 +306,9 @@ a new table on every build, and loses the history.
 `olf infra maintenance run` launches the job through Dagster, waits for the
 run and prints one row per table. It works whether or not the schedule
 is enabled; `--stage` defaults to `dev`, and `--layer silver` or `--layer gold`
-limits it to one layer. The job uses the profile's settings for each layer.
+limits it to one layer. The job uses the settings for each layer in the
+[`maintenance.yml`](../reference/descriptors.md#maintenanceyml) of the deployed
+revision.
 
 ```bash
 olf infra maintenance run --dry-run --stage prod
