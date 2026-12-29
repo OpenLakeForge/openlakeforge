@@ -24,6 +24,9 @@ for how a release is cut and verified.
   could not work, which ended in "Invalid provider configuration"; it now removes the empty record itself.
 - The cloud providers get the same repair. They had none, so a component that did not start in time stopped
   every retry, deploy and destroy with "Unexpected Identity Change".
+- `olf infra deploy` and `olf infra restore` no longer stop when one connection to the Kubernetes API is lost,
+  for example on `Unable to connect to the server: dial tcp ... i/o timeout`. olf now runs a `kubectl` command up
+  to three times when it could not connect. A command that may have reached the cluster is never repeated.
 
 ## [0.9.0-beta.1] - 2026-12-28
 
