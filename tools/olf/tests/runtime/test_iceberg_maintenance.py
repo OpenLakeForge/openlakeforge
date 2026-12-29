@@ -1,6 +1,6 @@
 """`maintain_tables` against real Iceberg tables on local disk, with a stand-in for the Bergman binary.
 
-The stand-in answers with the JSON Bergman 0.7.0 prints and records how it was called; the real binary is only in the
+The stand-in answers with the JSON Bergman 0.8.0 prints and records how it was called; the real binary is only in the
 project-code image.
 """
 

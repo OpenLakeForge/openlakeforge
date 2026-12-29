@@ -261,9 +261,10 @@ def test_old_snapshots_and_their_unreferenced_files_go_while_every_ref_keeps_its
     # 23 snapshots, less the newest 10 of each branch: 10 of main, and 3 of replay, the tagged one among them
     assert result["expired_snapshots"] == 10
     assert len(table.snapshots()) == 13
-    # builds 1 and 2 are held by the refs, 8 to 12 by the newest 10 snapshots, and 7 because the oldest of those 10
-    # is the one that removed it: Bergman deletes a data file only with the snapshot that removed it
-    assert {build for build, path in data_files.items() if path.exists()} == {1, 2, 7, 8, 9, 10, 11, 12}
+    # builds 1 and 2 are held by the refs, 8 to 12 by the newest 10 snapshots; the data files of those builds are left
+    scans = [table.scan(snapshot_id=snapshot.snapshot_id).to_arrow() for snapshot in table.snapshots()]
+    assert {row["build"] for rows in scans for row in rows.to_pylist()} == {1, 2, 8, 9, 10, 11, 12}
+    assert {build for build, path in data_files.items() if path.exists()} == {1, 2, 8, 9, 10, 11, 12}
     assert not old_stray.exists()
     assert young_stray.exists()
     deleted = before.keys() - _files(tmp_path).keys()
