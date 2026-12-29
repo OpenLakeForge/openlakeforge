@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openlakeforge.io/schemas/maintenance-policy/v1beta1",
   "title": "OpenLakeForge maintenance policy",
-  "description": "The optional descriptor at lakehouse_code/maintenance.yml: when the iceberg_maintenance job runs.",
+  "description": "The optional descriptor at lakehouse_code/maintenance.yml: when the iceberg_maintenance job runs, and what it keeps in each layer.",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind"],
@@ -14,6 +14,21 @@
       "pattern": "^\\s*\\S+(\\s+\\S+){4}\\s*$",
       "default": "0 4 * * 0",
       "description": "Five-field cron expression, in UTC. The schedule exists on prod only and is stopped until enabled in Dagster."
+    },
+    "silver": { "$ref": "#/$defs/layer" },
+    "gold": { "$ref": "#/$defs/layer" }
+  },
+  "$defs": {
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How the `iceberg_maintenance` job maintains one layer's tables. A field left out keeps the job's default.",
+      "properties": {
+        "older_than_days": {"type": "integer", "minimum": 7, "default": 7, "description": "A snapshot expires only when older than this and outside `retain_last`. Expiring it ends time travel to it."},
+        "retain_last": {"type": "integer", "minimum": 10, "default": 10, "description": "The newest snapshots always kept."},
+        "orphan_delay_days": {"type": "integer", "minimum": 7, "default": 7, "description": "Unreferenced files younger than this are kept. Longer than the longest Floe Job and dbt run."},
+        "compact": {"type": "boolean", "default": false, "description": "Rewrite small files first."}
+      }
     }
   }
 }

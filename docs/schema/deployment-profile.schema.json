@@ -249,9 +249,7 @@
           "additionalProperties": false,
           "description": "What the `iceberg_maintenance` job maintains the Silver and Gold tables with, on every stage. `bergman` runs in the job's own pod and needs no query engine: only on providers `local`, `onprem`, `scaleway` and `ovhcloud`, where it is the default. `trino` uses the stack's Trino, which must be deployed, and is the default on `aws` and `azure`.",
           "properties": {
-            "engine": { "enum": ["trino", "bergman"] },
-            "silver": {"$ref": "#/$defs/maintenanceLayer"},
-            "gold": {"$ref": "#/$defs/maintenanceLayer"}
+            "engine": { "enum": ["trino", "bergman"] }
           }
         },
         "jobs": {
@@ -549,17 +547,6 @@
     }
   },
   "$defs": {
-    "maintenanceLayer": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "How the `iceberg_maintenance` job maintains one layer's tables. A field left out keeps the job's default.",
-      "properties": {
-        "older_than_days": {"type": "integer", "minimum": 7, "default": 7, "description": "A snapshot expires only when older than this and outside `retain_last`. Expiring it ends time travel to it."},
-        "retain_last": {"type": "integer", "minimum": 10, "default": 10, "description": "The newest snapshots always kept."},
-        "orphan_delay_days": {"type": "integer", "minimum": 7, "default": 7, "description": "Unreferenced files younger than this are kept. Longer than the longest Floe Job and dbt run."},
-        "compact": {"type": "boolean", "default": false, "description": "Rewrite small files first."}
-      }
-    },
     "stage": {
       "type": "object",
       "additionalProperties": false,

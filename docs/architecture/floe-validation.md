@@ -168,9 +168,8 @@ set for Sundays at 04:00 UTC;
 [`maintenance.yml`](../reference/descriptors.md#maintenanceyml) changes the time
 and keeps the name. Start the job from the Dagster UI, or enable the schedule.
 
-Set the last four keys below for each layer, for every run, in the Deployment Profile:
-[`spec.maintenance.silver` and `spec.maintenance.gold`](../reference/deployment-profile.md#specmaintenancesilver-and-specmaintenancegold).
-Run config wins over the profile for that run, on every layer it maintains.
+Set the last four keys below for each layer, for every run, in the same file.
+Run config wins over it for that run, on every layer it maintains.
 
 | Run config key (`ops.maintain_iceberg.config`) | Default | Meaning |
 | --- | --- | --- |
@@ -181,7 +180,7 @@ Run config wins over the profile for that run, on every layer it maintains.
 | `orphan_delay_days` | `7` | Unreferenced files younger than this are kept, because an in-flight Floe Job or dbt run may have written them. Keep it longer than your longest one. |
 | `compact` | `false` | Rewrite small files first. See [Compaction](#compaction). |
 
-The profile refuses a value below 7 days or 10 snapshots, and run config with one
+`olf check contracts` refuses a value below 7 days or 10 snapshots, and run config with one
 fails the run before it touches a table.
 Floe's retry guard reads the snapshots that recent, and Trino refuses less than 7 days
 (`iceberg.expire-snapshots.min-retention` and

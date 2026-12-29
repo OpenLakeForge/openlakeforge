@@ -30,6 +30,7 @@ from dagster import (
 from openlakeforge_core import FULL_REFRESH_TAG, full_refresh_tags
 from openlakeforge_core.job_profiles import JobResources, JobSize, SizeCatalog
 from openlakeforge_core.quality import PipelineOutcome, QualityManifest, QualityOutcome, QualityResult
+from openlakeforge_core.maintenance import MaintenancePolicy
 from openlakeforge_runtime import product_dagster, run_evidence
 from openlakeforge_runtime.bronze_csv import BronzeLoadResult
 from openlakeforge_runtime.dbt_quality import DbtRunEvidence
@@ -496,10 +497,13 @@ def test_run_config_chooses_the_layer_the_windows_and_compaction(monkeypatch: py
     assert calls == [{"schemas": ["sales_gold"], **config}]
 
 
-def test_each_layer_gets_its_own_settings_from_the_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+def _with_policy(monkeypatch: pytest.MonkeyPatch, **layers: dict[str, Any]) -> None:
+    monkeypatch.setattr(product_dagster, "load_maintenance_policy", lambda root: MaintenancePolicy(layers=layers))
+
+
+def test_each_layer_gets_its_own_settings_from_the_project(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _with_bergman(monkeypatch)
-    profile = {"silver": {"compact": True, "retain_last": 15}, "gold": {"older_than_days": 30}}
-    monkeypatch.setenv("OPENLAKEFORGE_MAINTENANCE_SETTINGS", json.dumps(profile))
+    _with_policy(monkeypatch, silver={"compact": True, "retain_last": 15}, gold={"older_than_days": 30})
 
     metadata = _maintenance_metadata(_maintenance())
 
@@ -512,14 +516,26 @@ def test_each_layer_gets_its_own_settings_from_the_profile(monkeypatch: pytest.M
     assert metadata["settings"] == {"silver": silver, "gold": gold}
 
 
-def test_run_config_wins_over_the_profile_for_that_run(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_run_config_wins_over_the_project_for_that_run(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _with_bergman(monkeypatch)
-    profile = {"gold": {"compact": True, "older_than_days": 30, "retain_last": 15}}
-    monkeypatch.setenv("OPENLAKEFORGE_MAINTENANCE_SETTINGS", json.dumps(profile))
+    _with_policy(monkeypatch, gold={"compact": True, "older_than_days": 30, "retain_last": 15})
 
     _maintenance({"layers": ["gold"], "compact": False, "older_than_days": 8})
 
     expected = {**_DEFAULTS, "compact": False, "older_than_days": 8, "retain_last": 15}
+    assert calls == [{"schemas": ["sales_gold"], **expected}]
+
+
+def test_the_settings_an_older_olf_sends_are_kept_unless_the_project_sets_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Falling back to the defaults would expire snapshots the older profile promises to keep."""
+    calls = _with_bergman(monkeypatch)
+    sent = {"gold": {"older_than_days": 30, "retain_last": 15}}
+    monkeypatch.setenv("OPENLAKEFORGE_MAINTENANCE_SETTINGS", json.dumps(sent))
+    _with_policy(monkeypatch, gold={"retain_last": 20})
+
+    _maintenance({"layers": ["gold"]})
+
+    expected = {**_DEFAULTS, "compact": False, "older_than_days": 30, "retain_last": 20}
     assert calls == [{"schemas": ["sales_gold"], **expected}]
 
 

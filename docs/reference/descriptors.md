@@ -5,7 +5,7 @@ The fields and rules of the descriptors that declare a project's data:
 `lakehouse_code/bronze/<source>/source.yaml`, one per source. The optional
 `lakehouse_code/alerts.yml` declares its alert policy,
 `lakehouse_code/jobs.yml` sizes its jobs,
-`lakehouse_code/maintenance.yml` says when its tables are maintained, and
+`lakehouse_code/maintenance.yml` says how its tables are maintained, and
 `lakehouse_code/glossaries/<name>.yml` holds a business glossary. It also lists
 the names OpenLakeForge derives from them.
 
@@ -716,31 +716,50 @@ revision is checked with `spec.jobs.size` only.
 
 Optional. It sets when the
 [`iceberg_maintenance`](../architecture/floe-validation.md#iceberg-table-maintenance)
-job runs on `prod`. The schema is
+job runs on `prod`, and what it keeps in each layer on every stage. The schema is
 [`maintenance-policy.schema.json`](../schema/maintenance-policy.schema.json).
 
 ```yaml
 apiVersion: openlakeforge.io/v1beta1
 kind: MaintenancePolicy
 schedule: "0 4 * * *" # every day at 04:00 UTC
+silver:
+  compact: true
+gold:
+  older_than_days: 30
 ```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `schedule` | `0 4 * * 0` | A five-field cron expression, in UTC. The default is Sundays at 04:00. `olf check contracts` refuses an invalid one and says why. |
+| `schedule` | `0 4 * * 0` | A five-field cron expression, in UTC. The default is Sundays at 04:00. |
+| `silver`, `gold` | | How the job maintains that layer. |
 
-A table loaded in small batches gains files with every run. Run the job every
-day, or more often, and turn on `compact` for its layer in the
-[Deployment Profile](deployment-profile.md#specmaintenancesilver-and-specmaintenancegold),
-which also holds the other settings of the job.
+Each layer takes these fields. Leave one out to keep its default.
+
+| Field | Default | Smallest | Meaning |
+| --- | --- | --- | --- |
+| `older_than_days` | `7` | `7` | A snapshot expires only when older than this and outside `retain_last`. Expiring it ends time travel to it: see [what stays readable](../architecture/floe-validation.md#time-travel-after-maintenance). |
+| `retain_last` | `10` | `10` | The newest snapshots always kept. |
+| `orphan_delay_days` | `7` | `7` | Unreferenced files younger than this are kept. Keep it longer than your longest Floe Job or dbt run. |
+| `compact` | `false` | | [Rewrite small files](../architecture/floe-validation.md#compaction) first. |
+
+`olf check contracts` refuses an invalid cron, a value below the smallest and an
+unknown field, and says why. A table loaded in small batches gains files with
+every run: run the job every day, or more often, and turn on `compact` for its
+layer.
+
+Run config given in the Dagster UI wins for that run, on every layer it
+maintains. What does the work, Bergman or Trino, is
+[`spec.maintenance.engine`](deployment-profile.md#specmaintenanceengine) of the
+Deployment Profile.
 
 The file does not start anything: the schedule stays `STOPPED` until you enable
 it in Dagster. It is always named `iceberg_maintenance_weekly`, whatever the
 cron, so a new cron leaves it on or off as it was. Leave enough time between two
 runs for one to finish, because nothing stops them from overlapping.
 
-The file is part of the project, so a change needs a new revision, promoted to
-`prod`.
+The file is part of the project, so a change needs a new revision, and reaches
+`prod` when that revision is promoted.
 
 ## Implementation files
 

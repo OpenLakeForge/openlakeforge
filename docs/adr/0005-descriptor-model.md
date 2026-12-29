@@ -24,7 +24,7 @@ Enforced by: `olf check contracts`.
 | `Source` (`openlakeforge.io/v1beta1`) | `lakehouse_code/bronze/<source>/source.yaml`, one per source | A Bronze source and the resources it exposes |
 | `AlertPolicy` (`openlakeforge.io/v1beta1`) | `lakehouse_code/alerts.yml`, optional, one per project | Which conditions alert for which products and stages, and through which routes (ADR 0023) |
 | `JobProfiles` (`openlakeforge.io/v1beta1`) | `lakehouse_code/jobs.yml`, optional, one per project | The CPU and memory of each Dagster job, per stage: a named size, and the resources of its run pod, Floe Jobs and dbt step (ADR 0006 D10) |
-| `MaintenancePolicy` (`openlakeforge.io/v1beta1`) | `lakehouse_code/maintenance.yml`, optional, one per project | When the `iceberg_maintenance` job runs on `prod` |
+| `MaintenancePolicy` (`openlakeforge.io/v1beta1`) | `lakehouse_code/maintenance.yml`, optional, one per project | When the `iceberg_maintenance` job runs on `prod`, and what it keeps in each layer |
 
 **D2. A table belongs to a domain or product by its schema, not by a list.** A
 product's `id` is its only identity and is unique across the lakehouse.

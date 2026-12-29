@@ -49,7 +49,7 @@ from openlakeforge_core.maintenance import (
     MAINTENANCE_DEFAULTS,
     MAINTENANCE_LAYERS,
     MAINTENANCE_SETTINGS_ENV,
-    load_maintenance_schedule,
+    load_maintenance_policy,
 )
 from openlakeforge_core.run_usage import DBT_OP_SUFFIX
 
@@ -485,7 +485,7 @@ def build_silver_definitions() -> Definitions:
     )
 
 
-# A setting left out here comes from the layer's `spec.maintenance` in the Deployment Profile, then from the default.
+# A setting left out here comes from the layer's entry in `maintenance.yml`, then from the default.
 # The orphan delay must outlast the longest Floe Job and dbt run, since a younger unreferenced file may be an in-flight
 # write's.
 _MAINTENANCE_CONFIG = {
@@ -510,9 +510,13 @@ def maintain_iceberg(context) -> None:
     layers = [layer for layer in MAINTENANCE_LAYERS if layer in config["layers"]]
     if not layers or set(config["layers"]) - set(MAINTENANCE_LAYERS):
         raise Failure(f"layers must name silver, gold or both, not {config['layers']}")
-    profile = json.loads(os.environ.get(MAINTENANCE_SETTINGS_ENV) or "{}")
+    # Ignoring what an older olf still sends would expire snapshots its profile promises to keep.
+    sent = json.loads(os.environ.get(MAINTENANCE_SETTINGS_ENV) or "{}")
+    project = load_maintenance_policy(_LAKEHOUSE_CODE_ROOT).layers
     by_hand = {key: value for key, value in config.items() if key != "layers"}
-    settings = {layer: {**MAINTENANCE_DEFAULTS, **profile.get(layer, {}), **by_hand} for layer in layers}
+    settings = {
+        layer: {**MAINTENANCE_DEFAULTS, **sent.get(layer, {}), **project.get(layer, {}), **by_hand} for layer in layers
+    }
     for layer in layers:
         gold_maintenance.check_retention(settings[layer])
     engine = gold_maintenance.maintenance_engine()
@@ -582,7 +586,7 @@ def build_maintenance_definitions(*, stage: str | None = None) -> Definitions:
                 # Dagster keeps the on/off state under this name: renaming it would turn off a schedule someone enabled.
                 name=f"{maintenance_job.name}_weekly",
                 job=maintenance_job,
-                cron_schedule=load_maintenance_schedule(_LAKEHOUSE_CODE_ROOT),
+                cron_schedule=load_maintenance_policy(_LAKEHOUSE_CODE_ROOT).schedule,
                 execution_timezone="UTC",
                 default_status=DefaultScheduleStatus.STOPPED,
             )
