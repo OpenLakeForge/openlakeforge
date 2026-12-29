@@ -29,9 +29,13 @@ def _toml(value: str) -> str:
 
 def _policy(*, compact: bool, older_than_days: int, retain_last: int, orphan_delay_days: int, dry_run: bool) -> str:
     # Every setting is explicit: a policy stored in Polaris, or a table's own properties, fill what is left unset.
+    # `min_file_age`: Bergman's default, an hour, never compacts an unpartitioned table loaded more often than that. It
+    # only saves Bergman a lost commit: whichever of it and a concurrent load commits second sees the other's commit.
     return f"""[defaults.compaction]
 enabled = {str(compact).lower()}
 max_sort_memory = 536870912
+[defaults.compaction.trigger]
+min_file_age = "0s"
 [defaults.manifests]
 rewrite = true
 min_count_to_merge = {_MIN_MANIFESTS}

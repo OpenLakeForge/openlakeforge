@@ -26,6 +26,14 @@ for how a release is cut and verified.
 
 ### Fixed
 
+- **A Gold merge on Trino that ran while `iceberg_maintenance` compacted the same table could leave every
+  updated row there twice.** Both runs succeeded. It needs `compact: true` with the `bergman` engine, which is
+  off by default. Bergman 0.7.0 did not record the files it had replaced; 0.8.0 does, so the merge now fails and
+  can be run again. Deploy the project of each stage to get it. The upgrade does not repair a table: if you
+  compacted while products ran, look for repeated keys in incremental Gold models and rebuild those with
+  `olf infra product run <product> --stage <stage> --full-refresh gold`.
+- With `bergman`, `compact: true` now also compacts a table that is loaded more often than once an hour. It
+  was skipped on every run, with nothing in the result to say so.
 - On `local` and `onprem`, a component that did not start in time no longer blocks every later
   `olf infra deploy` and `olf infra destroy`. olf tried to repair the Terraform state with an import that
   could not work, which ended in "Invalid provider configuration"; it now removes the empty record itself.
