@@ -6,18 +6,46 @@ so behavior never depends on the caller's ambient kubectl context.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from olf.common import log
 from olf.common.deployment.errors import CommandExecutionError, ToolingError
 from olf.common.tooling.process import CommandResult, ProcessRunner
 from olf.common.tooling.resolver import ExecutableResolver
-from olf.common.tooling.retry import RetryPolicy, RetryPredicate
+from olf.common.tooling.retry import RetryPolicy
 
 # kubectl's own default is no limit, so a `get` an unresponsive API server never answers hangs the command. Applied
 # to `get` alone: on `wait`, `rollout status`, `logs -f`, `exec` or `port-forward` the bound would cut off a stream
 # that is meant to stay open.
 READ_REQUEST_TIMEOUT = "60s"
+
+CONNECTION_RETRY = RetryPolicy(max_attempts=3, delay_seconds=2.0)
+# The three failures that come before kubectl has a connection to send a request on.
+_NOT_CONNECTED = re.compile(
+    r"dial tcp .*(i/o timeout|connection refused)|TLS handshake timeout|^The connection to the server \S+ was refused"
+)
+# The API answered; the connection it reports as failed is its own, to a webhook or a kubelet.
+_ANSWERED = re.compile(r"^Error from server|error dialing backend")
+
+
+def retry_if_never_sent(exc: CommandExecutionError, attempt: int) -> bool:
+    """Whether kubectl failed before its request left this machine, so that running it again cannot repeat a change.
+
+    Only the last line of stderr is kubectl's own verdict: a command that ran in a pod may print a connection error
+    of its own, and kubectl then ends with "command terminated with exit code". Output on stdout means part of the
+    work was done, except for `cluster-info`, which prints a hint there when it fails.
+    """
+    verdict = (exc.stderr.strip().splitlines() or [""])[-1]
+    if _ANSWERED.search(verdict) or not _NOT_CONNECTED.search(verdict):
+        return False
+    if exc.stdout.strip() and "cluster-info" not in exc.argv:
+        return False
+    if attempt < CONNECTION_RETRY.max_attempts:
+        delay = CONNECTION_RETRY.delay_for_attempt(attempt)
+        log.warn(f"no connection to the Kubernetes API ({verdict}); trying again in {delay:g}s...")
+    return True
 
 
 class KubeContextUnreachableError(ToolingError):
@@ -58,8 +86,6 @@ class Kubectl:
         env: Mapping[str, str] | None = None,
         check: bool = True,
         timeout_seconds: float | None = None,
-        retry_policy: RetryPolicy | None = None,
-        retry_if: RetryPredicate | None = None,
         input_text: str | None = None,
         read_timeout: str | None = None,
     ) -> CommandResult:
@@ -74,8 +100,8 @@ class Kubectl:
             env=merged_env or None,
             check=check,
             timeout_seconds=timeout_seconds,
-            retry_policy=retry_policy,
-            retry_if=retry_if,
+            retry_policy=CONNECTION_RETRY,
+            retry_if=retry_if_never_sent,
             input_text=input_text,
         )
 

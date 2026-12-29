@@ -26,6 +26,9 @@ for how a release is cut and verified.
   every retry, deploy and destroy with "Unexpected Identity Change".
 - Gold builds on `spec.compute.engine: duckdb` no longer run out of memory because DuckDB caches the
   Silver files it reads. The cache could fill all of DuckDB's memory limit; it is now off.
+- `olf infra deploy` and `olf infra restore` no longer stop when one connection to the Kubernetes API is lost,
+  for example on `Unable to connect to the server: dial tcp ... i/o timeout`. olf now runs a `kubectl` command up
+  to three times when it could not connect. A command that may have reached the cluster is never repeated.
 
 ## [0.9.0-beta.1] - 2026-12-28
 
