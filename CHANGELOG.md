@@ -24,6 +24,8 @@ for how a release is cut and verified.
   could not work, which ended in "Invalid provider configuration"; it now removes the empty record itself.
 - The cloud providers get the same repair. They had none, so a component that did not start in time stopped
   every retry, deploy and destroy with "Unexpected Identity Change".
+- Gold builds on `spec.compute.engine: duckdb` no longer run out of memory because DuckDB caches the
+  Silver files it reads. The cache could fill all of DuckDB's memory limit; it is now off.
 
 ## [0.9.0-beta.1] - 2026-12-28
 

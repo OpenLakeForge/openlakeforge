@@ -116,6 +116,16 @@ def test_the_pod_limit_is_read_from_its_cgroup(tmp_path: Path, content: str, exp
     assert duckdb_iceberg.container_memory_limit((tmp_path / "absent", limit)) == expected
 
 
+def test_duckdb_does_not_cache_the_remote_files_it_reads(tmp_path: Path) -> None:
+    plugin = _plugin(tmp_path)
+    conn = duckdb.connect()
+
+    plugin.configure_connection(conn)
+
+    # dbt opens a cursor for each model.
+    assert conn.cursor().execute("select current_setting('enable_external_file_cache')").fetchone() == (False,)
+
+
 def test_duckdb_leaves_headroom_for_the_rest_of_the_process() -> None:
     gib = 1024**3
     assert duckdb_iceberg.duckdb_memory_limit(4 * gib) == 3 * gib
