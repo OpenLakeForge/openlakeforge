@@ -2220,6 +2220,31 @@ def test_a_maintenance_setting_the_job_would_refuse_is_refused_by_name(
     assert _schema_errors(document, tmp_path)
 
 
+def test_the_profile_chooses_when_maintenance_runs(tmp_path) -> None:
+    document = _with_sizes(maintenance={"schedule": "30 2 * * *", "gold": {"compact": True}})
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.maintenance_settings == {"schedule": "30 2 * * *", "gold": {"compact": True}}
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("schedule", "problem"),
+    [
+        ("daily", "needs 5 space-separated fields"),
+        ("0 0 4 * * *", "needs 5 space-separated fields"),
+        ("0 24 * * *", "hour '24' is outside 0-23"),
+        ("", "must be a non-empty string"),
+        (None, "must be a non-empty string"),
+        (4, "must be a non-empty string"),
+    ],
+)
+def test_a_maintenance_schedule_that_is_no_cron_is_refused_with_the_reason(schedule: object, problem: str) -> None:
+    with pytest.raises(DeploymentProfileError, match=f"spec.maintenance.schedule is not a valid .*{problem}"):
+        validate_deployment_profile(_with_sizes(maintenance={"schedule": schedule}))
+
+
 def test_bergman_is_refused_where_polaris_does_not_run_as_on_local() -> None:
     with pytest.raises(DeploymentProfileError, match="spec.maintenance.engine 'bergman' runs only on providers"):
         validate_deployment_profile(_with_sizes(_AWS, maintenance={"engine": "bergman"}))

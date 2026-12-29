@@ -163,8 +163,11 @@ The Deployment Profile chooses what does the work, with
   variables the dbt profile reads), which owns its stage's catalog.
 
 The job exists on every stage. Its `iceberg_maintenance_weekly` schedule
-(Sundays 04:00 UTC) exists only on `prod` and is `STOPPED`, like the product
-schedules above. Start the job from the Dagster UI, or enable the schedule.
+exists only on `prod` and is `STOPPED`, like the product schedules above. It is
+set for Sundays at 04:00 UTC;
+[`spec.maintenance.schedule`](../reference/deployment-profile.md#specmaintenanceschedule)
+changes the time and keeps the name. Start the job from the Dagster UI, or enable
+the schedule.
 
 Set the last four keys below for each layer, for every run, in the Deployment Profile:
 [`spec.maintenance.silver` and `spec.maintenance.gold`](../reference/deployment-profile.md#specmaintenancesilver-and-specmaintenancegold).
@@ -303,7 +306,7 @@ a new table on every build, and loses the history.
 ### Run maintenance by hand
 
 `olf infra maintenance run` launches the job through Dagster, waits for the
-run and prints one row per table. It works whether or not the weekly schedule
+run and prints one row per table. It works whether or not the schedule
 is enabled; `--stage` defaults to `dev`, and `--layer silver` or `--layer gold`
 limits it to one layer. The job uses the profile's settings for each layer.
 

@@ -539,6 +539,27 @@ spec:
     engine: trino
 ```
 
+### `spec.maintenance.schedule`
+
+When the same job runs on `prod`, as a five-field cron expression in UTC. The
+default is `0 4 * * 0`, Sundays at 04:00. A table loaded in small batches gains
+files with every run, so run the job every day, or more often, and turn on
+[`compact`](#specmaintenancesilver-and-specmaintenancegold) for its layer:
+
+```yaml
+spec:
+  maintenance:
+    schedule: "0 4 * * *"
+    gold:
+      compact: true
+```
+
+The setting does not start anything: the schedule stays `STOPPED` until you
+enable it in Dagster. It is always named `iceberg_maintenance_weekly`, whatever
+the cron, so changing the cron keeps it on or off as you left it. Leave enough
+time between two runs for one to finish, because nothing stops them from
+overlapping. After a change, run `olf project deploy --stage prod`.
+
 ### `spec.maintenance.silver` and `spec.maintenance.gold`
 
 How the same job maintains each layer, on every stage. Leave a field out to
@@ -562,7 +583,7 @@ spec:
 
 Expiring a snapshot ends time travel to it: see
 [what stays readable](../architecture/floe-validation.md#time-travel-after-maintenance).
-After a change, run `olf project deploy` for each stage. The weekly schedule and
+After a change, run `olf project deploy` for each stage. The schedule and
 `olf infra maintenance run` then use the new values. Run config given in the
 Dagster UI wins for that run, on every layer it maintains.
 
@@ -1198,6 +1219,7 @@ public client and has no Secret.
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
 | Trino maintenance needs a Trino | `spec.maintenance.engine` is `trino` on a stack that [deploys none](#specqueryengine-and-speccomputeengine), or `bergman` on `aws` or `azure`. |
 | Maintenance keeps a minimum | `spec.maintenance.silver` or `gold` sets a field below its [smallest value](#specmaintenancesilver-and-specmaintenancegold), or holds another field. |
+| Maintenance schedule is a cron | `spec.maintenance.schedule` is not a [five-field cron expression](#specmaintenanceschedule). |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
 | Account is for three clouds | `spec.provider.account` is set with any `type` but `scaleway`, `ovhcloud` or `azure`, or holds a key other than `project_id` (`scaleway`), `service` (`ovhcloud`) or `resource_group` and `create_resource_group` (`azure`, where `resource_group` is required). |
 | Tags are for four clouds | `spec.provider.tags` is set with `type: local` or `onprem`, is empty, or holds a key or value outside the [rule above](#cloud-tags), or a value that is not a string. |

@@ -17,6 +17,12 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Added
+
+- `spec.maintenance.schedule` sets when `iceberg_maintenance` runs on `prod`, as a five-field cron expression in UTC.
+  Tables loaded in small batches need it daily or more often. Without it nothing changes: Sundays at 04:00. The
+  schedule keeps the name `iceberg_maintenance_weekly`, so one you enabled stays enabled.
+
 ### Changed
 
 - The project-code image carries [Bergman](https://github.com/hupe1980/bergman) 0.8.0. A compaction now records

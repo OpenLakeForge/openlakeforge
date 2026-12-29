@@ -250,6 +250,7 @@
           "description": "What the `iceberg_maintenance` job maintains the Silver and Gold tables with, on every stage. `bergman` runs in the job's own pod and needs no query engine: only on providers `local`, `onprem`, `scaleway` and `ovhcloud`, where it is the default. `trino` uses the stack's Trino, which must be deployed, and is the default on `aws` and `azure`.",
           "properties": {
             "engine": { "enum": ["trino", "bergman"] },
+            "schedule": {"type": "string", "pattern": "^\\s*\\S+(\\s+\\S+){4}\\s*$", "default": "0 4 * * 0", "description": "When the job runs on `prod`, as a five-field cron expression in UTC. The schedule still starts `STOPPED`: enable it in Dagster."},
             "silver": {"$ref": "#/$defs/maintenanceLayer"},
             "gold": {"$ref": "#/$defs/maintenanceLayer"}
           }

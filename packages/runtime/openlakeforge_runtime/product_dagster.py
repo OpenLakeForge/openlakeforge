@@ -500,13 +500,18 @@ def _silver_schemas() -> list[str]:
     return [f"{prefix}{domain.silver_namespace}" for domain in inventory_for(_LAKEHOUSE_CODE_ROOT).domains]
 
 
+def _maintenance_profile() -> dict[str, Any]:
+    """What `spec.maintenance` of the Deployment Profile sets, as activation passes it."""
+    return json.loads(os.environ.get(MAINTENANCE_SETTINGS_ENV) or "{}")
+
+
 @op(config_schema=_MAINTENANCE_CONFIG)
 def maintain_iceberg(context) -> None:
     config = context.op_config
     layers = [layer for layer in MAINTENANCE_LAYERS if layer in config["layers"]]
     if not layers or set(config["layers"]) - set(MAINTENANCE_LAYERS):
         raise Failure(f"layers must name silver, gold or both, not {config['layers']}")
-    profile = json.loads(os.environ.get(MAINTENANCE_SETTINGS_ENV) or "{}")
+    profile = _maintenance_profile()
     by_hand = {key: value for key, value in config.items() if key != "layers"}
     settings = {layer: {**MAINTENANCE_DEFAULTS, **profile.get(layer, {}), **by_hand} for layer in layers}
     for layer in layers:
@@ -575,9 +580,10 @@ def build_maintenance_definitions(*, stage: str | None = None) -> Definitions:
     schedules = (
         [
             ScheduleDefinition(
+                # Dagster keeps the on/off state under this name: renaming it would turn off a schedule someone enabled.
                 name=f"{maintenance_job.name}_weekly",
                 job=maintenance_job,
-                cron_schedule=_MAINTENANCE_SCHEDULE_CRON,
+                cron_schedule=_maintenance_profile().get("schedule", _MAINTENANCE_SCHEDULE_CRON),
                 execution_timezone="UTC",
                 default_status=DefaultScheduleStatus.STOPPED,
             )

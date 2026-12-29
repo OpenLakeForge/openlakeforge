@@ -387,7 +387,8 @@ def _maintenance_metadata(result) -> dict:
     return {key: value.value for key, value in output.step_output_data.metadata.items()}
 
 
-def test_the_maintenance_job_is_scheduled_only_in_prod_and_stopped() -> None:
+def test_the_maintenance_job_is_scheduled_only_in_prod_and_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENLAKEFORGE_MAINTENANCE_SETTINGS", raising=False)
     for stage in ("dev", "uat", ""):
         definitions = product_dagster.build_maintenance_definitions(stage=stage)
         assert definitions.resolve_job_def("iceberg_maintenance")
@@ -395,6 +396,16 @@ def test_the_maintenance_job_is_scheduled_only_in_prod_and_stopped() -> None:
 
     (schedule,) = product_dagster.build_maintenance_definitions(stage="prod").schedules
     assert (schedule.name, schedule.job_name) == ("iceberg_maintenance_weekly", "iceberg_maintenance")
+    assert (schedule.cron_schedule, schedule.execution_timezone) == ("0 4 * * 0", "UTC")
+    assert schedule.default_status == DefaultScheduleStatus.STOPPED
+
+
+def test_a_schedule_from_the_profile_keeps_the_name_and_stays_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENLAKEFORGE_MAINTENANCE_SETTINGS", json.dumps({"schedule": "30 2 * * *"}))
+
+    assert not product_dagster.build_maintenance_definitions(stage="dev").schedules
+    (schedule,) = product_dagster.build_maintenance_definitions(stage="prod").schedules
+    assert (schedule.name, schedule.cron_schedule) == ("iceberg_maintenance_weekly", "30 2 * * *")
     assert schedule.default_status == DefaultScheduleStatus.STOPPED
 
 

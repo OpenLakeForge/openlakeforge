@@ -28,7 +28,7 @@ def maintenance_run(
 ) -> None:
     """Launch a stage's maintenance job, wait for it, and print the per-table results.
 
-    The job exists on every stage whatever the state of its weekly schedule, so a run
+    The job exists on every stage whatever the state of its schedule, so a run
     here does not depend on the schedule being enabled. Each layer keeps what
     `spec.maintenance` of the deployed profile says (by default 7 days, 10 snapshots).
     Expiring a snapshot ends time travel to it.

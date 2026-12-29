@@ -1,8 +1,8 @@
-"""The per-layer settings of the Iceberg maintenance job, which `olf` validates and the runtime applies."""
+"""The settings of the Iceberg maintenance job, which `olf` validates and the runtime applies."""
 
 from __future__ import annotations
 
-# JSON, layer to the settings the Deployment Profile gives it. Activation sets it; unset means the defaults.
+# JSON, `schedule` and layer to what the Deployment Profile gives them. Activation sets it; unset means the defaults.
 MAINTENANCE_SETTINGS_ENV = "OPENLAKEFORGE_MAINTENANCE_SETTINGS"
 MAINTENANCE_LAYERS = ("silver", "gold")
 MAINTENANCE_MINIMUMS = {
