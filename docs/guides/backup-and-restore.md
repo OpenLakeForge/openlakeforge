@@ -200,11 +200,15 @@ Open alerts are not rolled back with the data. On the running cluster the alert
 evaluator goes on from its current state, and closes each alert once its
 condition no longer holds in the restored data.
 
-On a new cluster the evaluator runs within 5 minutes of the platform deploy and
-starts from an empty state, which restore then keeps. Alerts that were open on
-the old cluster are unknown to it: one whose condition still holds is notified
-again as a new alert, and the old GitHub discussions stay open until you close
-them by hand.
+On a new cluster it depends on whether the evaluator, which runs every 5
+minutes, has already run when you restore:
+
+- If it has not, restore puts the backup's state back and the evaluator goes on
+  from there, so it still knows the alerts that were open.
+- If it has, which is the usual case, restore keeps the new state. Alerts that
+  were open on the old cluster are unknown to it: one whose condition still
+  holds is notified again as a new alert, and the old GitHub discussions stay
+  open until you close them by hand.
 
 ## Renaming buckets
 
