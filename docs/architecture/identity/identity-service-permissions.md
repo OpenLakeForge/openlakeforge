@@ -331,36 +331,51 @@ token.
 
 ## Test plan
 
-Added to `olf infra e2e run --env local`, reusing the throwaway per-role GitHub
-stub logins and sign-in of `e2e/_identity_github.py` and `e2e/_perimeter.py`. Each
-case signs in as the role, acts through the service's own API with that session,
-and asserts the status (2xx or 403).
+Each case signs in as the role, acts through the service's own API with that
+session, and asserts the status (2xx or 403). `Checked by` says what covers it
+today; no check carries these ids. The `check_*` functions are part of
+`olf infra e2e run --env local`. Those that sign a person in run only where Dex
+points at the throwaway GitHub stub (`e2e/_identity_github.py`). `test_*` are
+unit tests against fakes, not a running service.
 
-| ID | Actor | Action | Expect |
-| --- | --- | --- | --- |
-| SS-1 | viewer | List and render a published dashboard; chart data call | Allow |
-| SS-2 | viewer | Create a chart; open SQL Lab; add a database; list users | Deny each |
-| SS-3 | analyst | Create a chart on a granted dataset; create a dataset; open SQL Lab | Allow, deny, deny |
-| SS-4 | data-engineer | Create a dataset; import a dashboard; open SQL Lab; add a database | Allow, allow, deny, deny |
-| SS-5 | platform-admin | Open SQL Lab; add a database; list users | Allow each |
-| SS-6 | Each role | Read the role set Superset stored for the user | Equals the table row (catches a mapped-but-wrong role) |
-| SS-7 | platform-admin demoted to viewer, session open | Admin-only call after the session age passes 15 min; and with continuous activity throughout | Deny; the activity must not extend it |
-| SS-8 | data-engineer role removed | Request through the perimeter; then the stale native session | Perimeter 403 within 5 min; native cookie refused by 15 min |
-| SS-9 | An identity Dex admits that carries no Superset role, perimeter bypassed by port-forward. No current fixture provides it: the stub's no-team login is refused by Dex at its callback (`e2e/_perimeter.py`), so it never reaches Superset | Complete the Superset login | Native 403 page, no redirect loop; the session holds only `olf_no_access` and every Superset page is denied |
-| SS-10 | Two users on one browser, logout between | Second user reads first user's data | Deny (no surviving session) |
-| SS-11 | Automation | `olf infra report import` and the OpenMetadata Superset ingestion run with SSO on | Succeed unattended |
-| OM-1 | viewer, analyst | Search and read an asset | Allow |
-| OM-2 | viewer, analyst | Edit description, tags, tier; set owner on an unowned asset | Deny each (proves baseline change 1 and 2) |
-| OM-3 | data-engineer | Edit description, tags, owner, lineage; create a service; create a role | Allow, allow, allow, allow, deny, deny |
-| OM-4 | platform-admin | Create a role; read a setting | Allow |
-| OM-5 | platform-admin moved to an `analyst` team, then the role sync | Admin-only call, immediately and after 15 min | Deny both |
-| OM-6 | data-engineer moved to a `viewer` team, then the role sync | Edit a description | Deny, with no new login |
-| OM-7 | Role changed in GitHub, before the role sync runs | Read the user's OpenMetadata roles before and after the role sync | Stale before, correct after; exposure recorded |
-| OM-8 | User disabled | Any call after the ID token expires | Refused within 5 min; refresh logged as refused |
-| OM-9 | Anyone | `POST /api/v1/users/login` with `admin@open-metadata.org` / `admin` | 403 |
-| OM-10 | Automation | `olf infra openmetadata deploy-metadata`, `olf infra openmetadata bootstrap`, ingestion-bot run, Dagster and Floe lineage with SSO on | Succeed unattended |
-| OM-11 | Issuer user whose principal is `admin` | Sign in | Not an admin |
-| OM-12 | Anyone | Read `Organization` default roles and `OrganizationPolicy` rules | Default roles empty, no `NoOwner-Rule` (fails after an upgrade that re-seeds them) |
+| ID | Actor | Action | Expect | Checked by |
+| --- | --- | --- | --- | --- |
+| SS-1 | viewer | List and render a published dashboard; chart data call | Allow | Partly: `check_native_sso` (viewer may read dashboards), `check_person_chart_data` (chart data as viewer on UAT and PROD, as analyst on DEV). Nothing renders one |
+| SS-2 | viewer | Create a chart; open SQL Lab; add a database; list users | Deny each | Partly: `check_native_sso` (no dashboard or dataset write) |
+| SS-3 | analyst | Create a chart on a granted dataset; create a dataset; open SQL Lab | Allow, deny, deny | Partly: `check_native_sso` (no dataset write) |
+| SS-4 | data-engineer | Create a dataset; import a dashboard; open SQL Lab; add a database | Allow, allow, deny, deny | No automated check |
+| SS-5 | platform-admin | Open SQL Lab; add a database; list users | Allow each | No automated check |
+| SS-6 | Each role | Read the role set Superset stored for the user | Equals the table row (catches a mapped-but-wrong role) | Partly: `check_native_sso` (analyst and viewer: dashboard and dataset permissions, not the stored role set) |
+| SS-7 | platform-admin demoted to viewer, session open | Admin-only call after the session age passes 15 min; and with continuous activity throughout | Deny; the activity must not extend it | Partly: `test_the_session_ends_fifteen_minutes_after_login_however_active_it_is` (the session bound). No automated check of the demotion |
+| SS-8 | data-engineer role removed | Request through the perimeter; then the stale native session | Perimeter 403 within 5 min; native cookie refused by 15 min | No automated check |
+| SS-9 | An identity Dex admits that carries no Superset role, perimeter bypassed by port-forward. No current fixture provides it: the stub's no-team login is refused by Dex at its callback (`e2e/_perimeter.py`), so it never reaches Superset | Complete the Superset login | Native 403 page, no redirect loop; the session holds only `olf_no_access` and every Superset page is denied | No automated check |
+| SS-10 | Two users on one browser, logout between | Second user reads first user's data | Deny (no surviving session) | No automated check |
+| SS-11 | Automation | `olf infra report import` and the OpenMetadata Superset ingestion run with SSO on | Succeed unattended | Partly: `check_superset_dashboards` finds the dashboards the deploy imported. Nothing checks the ingestion run |
+| OM-1 | viewer, analyst | Search and read an asset | Allow | Partly: `check_platform_reads` lists domains and data products with each role's token. No search |
+| OM-2 | viewer, analyst | Edit description, tags, tier; set owner on an unowned asset | Deny each (proves baseline change 1 and 2) | No automated check |
+| OM-3 | data-engineer | Edit description, tags, owner, lineage; create a service; create a role | Allow, allow, allow, allow, deny, deny | No automated check |
+| OM-4 | platform-admin | Create a role; read a setting | Allow | No automated check |
+| OM-5 | platform-admin moved to an `analyst` team, then the role sync | Admin-only call, immediately and after 15 min | Deny both | Role change only: unit test `test_reconcile_grants_demotes_and_revokes`. Full path: by hand, not yet run |
+| OM-6 | data-engineer moved to a `viewer` team, then the role sync | Edit a description | Deny, with no new login | Role change only: unit test `test_reconcile_grants_demotes_and_revokes`. Full path: by hand, not yet run |
+| OM-7 | Role changed in GitHub, before the role sync runs | Read the user's OpenMetadata roles before and after the role sync | Stale before, correct after; exposure recorded | Role after the sync only: unit test `test_reconcile_grants_demotes_and_revokes`. Stale before it: by hand, not yet run |
+| OM-8 | User disabled | Any call after the ID token expires | Refused within 5 min; refresh logged as refused | No automated check |
+| OM-9 | Anyone | `POST /api/v1/users/login` with `admin@open-metadata.org` / `admin` | 403 | No automated check |
+| OM-10 | Automation | `olf infra openmetadata deploy-metadata`, `olf infra openmetadata bootstrap`, ingestion-bot run, Dagster and Floe lineage with SSO on | Succeed unattended | Partly: `check_openmetadata_redeploy_is_idempotent` (metadata deploy), `check_openmetadata_crawled_descriptions` (crawl), `check_openmetadata_assets` (Gold lineage) |
+| OM-11 | Issuer user whose principal is `admin` | Sign in | Not an admin | Partly: `test_the_local_admin_is_demoted_once`. Nothing signs in as that principal |
+| OM-12 | Anyone | Read `Organization` default roles and `OrganizationPolicy` rules | Default roles empty, no `NoOwner-Rule` (fails after an upgrade that re-seeds them) | `test_removes_every_default_role_and_each_no_owner_rule`. No check reads a running stack |
+
+**SS-7** can be produced with the stub. Sign in to Superset as platform-admin,
+then replace the stub with one that has the same login in the viewer team only
+(starting `github_stub()` with that map replaces the pod). The open session
+keeps `Admin`, and activity does not extend it: Superset ends it 15 minutes
+after its sign-in. The change shows at the next sign-in, which reads the teams
+again and stores the viewer role.
+
+**OM-5 to OM-7** cannot be produced with the stub. OpenMetadata's roles come
+from the `openmetadata-role-sync` CronJob, which reads team members as a GitHub
+App, and the stub serves only what Dex calls. The e2e's `github-oauth-app`
+Secret has no `app-id`, so its deploy installs no CronJob. The full path needs
+a stack signed in against a real GitHub organization with the App installed.
 
 ## Decisions
 
@@ -394,7 +409,7 @@ Maintainer decisions for v0.5-alpha.
 
 Marked **V** items were read in the named source at the pinned version, not
 executed, and **T** items were not run on a stack when this was written; the
-cases in the test plan above are the checks. The OpenMetadata role-sync
+test plan above says which of its cases are checked. The OpenMetadata role-sync
 decision record on `main` (2026-10-13) was read for context only, because it
 postdates 1.13.6. The Dex side for these consumers (returning `id_token` on
 refresh, emitting the role claim in the ID token the way each client reads it)
