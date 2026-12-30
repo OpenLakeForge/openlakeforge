@@ -15,9 +15,10 @@ with a neighbouring unlisted pod that is refused.
 Known gap, not fixed here: under kindnet a new pod's policy applies a moment
 after it is Ready, so a fresh pod can briefly reach what it should not, or
 time out on a flow it is allowed. The
-probes wait `SETTLE_SECONDS` before connecting, and retry a positive probe that
-timed out once more after `POLICY_LAG_RETRY_SECONDS`; the untrusted-namespace
-negatives do not depend on it, because the targets' ingress policy already
+probes wait `SETTLE_SECONDS` before connecting. After `POLICY_LAG_RETRY_SECONDS`
+they try once more a positive probe that timed out, and an F20 or F47 refusal
+that opened, since only the probe pod's own egress policy refuses those. The
+other negatives do not depend on it, because the targets' ingress policy already
 exists.
 """
 
@@ -313,6 +314,16 @@ def _connect_after_policy_lag(cfg: E2EConfig, namespace: str, pod: str, ip: str,
     return rc
 
 
+def _connect_refused(cfg: E2EConfig, namespace: str, pod: str, ip: str, port: int) -> int:
+    """For a connect only the fresh probe's own egress policy refuses: one that opens may have run before the policy
+    applied, so the second answer counts."""
+    rc = _connect(cfg, namespace, pod, ip, port)
+    if rc == 0:
+        time.sleep(POLICY_LAG_RETRY_SECONDS)
+        rc = _connect(cfg, namespace, pod, ip, port)
+    return rc
+
+
 def _scope_namespace(cfg: E2EConfig, scope: str) -> str:
     """The namespace a flow row's scope names: the stage's, its query one, the log collector's, else the platform's."""
     if scope in {"stage", "query"}:
@@ -518,7 +529,7 @@ def check_apiserver_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
     labels = document["workloads"][UNLISTED]
     with _probe_pod(cfg, cfg.platform_namespace, labels, "olf-e2e-api-deny") as pod:
         for ip, port in addresses:
-            rcs = {port: _connect(cfg, cfg.platform_namespace, pod, ip, port)}
+            rcs = {port: _connect_refused(cfg, cfg.platform_namespace, pod, ip, port)}
             who = f"{cfg.platform_namespace}[{_selector(labels)}]"
             problems += judge_probes(who, "apiserver", ip, rcs, set(), (ip, port) in reached)
     if problems:
@@ -589,7 +600,7 @@ def check_kubelet_flow(cfg: E2EConfig, document: dict[str, Any]) -> None:
     labels = document["workloads"][UNLISTED]
     # On the same node as the allowed probe, so the two differ only in their labels.
     with _probe_pod(cfg, namespace, labels, "olf-e2e-kubelet-deny", node=own) as pod:
-        rcs = {port: _connect(cfg, namespace, pod, ip, port) for port in rcs}
+        rcs = {port: _connect_refused(cfg, namespace, pod, ip, port) for port in rcs}
     who = f"{namespace}[{_selector(labels)}]"
     if problems := judge_probes(who, "kubelet", ip, rcs, set(), served=True):
         raise E2EError("F47 is wrong:\n" + "\n".join(problems))

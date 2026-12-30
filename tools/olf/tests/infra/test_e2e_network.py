@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+from olf.common.tooling.process import CommandResult
 from olf.infra import stage_run
 from olf.infra.e2e import _network
 from olf.infra.e2e._network import PROTECTED, judge_probes, positive_probes, rbac_denials, stage_wide, workload_ports
@@ -754,3 +755,29 @@ def test_f21_and_f47_skip_a_workload_that_is_not_deployed(monkeypatch: pytest.Mo
     fake = FakeCluster(_denies(28), pods=False)
     _run_check(monkeypatch, check, fake)
     assert not fake.probes and not fake.dry_runs
+
+
+@pytest.mark.parametrize("check", [_network.check_apiserver_flows, _network.check_kubelet_flow])
+@pytest.mark.parametrize("opens", [1, 2])
+def test_a_refusal_by_the_probes_own_policy_gets_one_more_try_when_it_opens(
+    monkeypatch: pytest.MonkeyPatch, check: Callable, opens: int
+) -> None:
+    seen: dict[tuple[str, str, int], int] = {}
+
+    def rcs(pod: str, ip: str, port: int) -> int:
+        seen[pod, ip, port] = seen.get((pod, ip, port), 0) + 1
+        return 28 if pod.endswith("-deny") and seen[pod, ip, port] > opens else 0
+
+    if opens == 1:
+        _run_check(monkeypatch, check, FakeCluster(rcs))
+    else:
+        with pytest.raises(E2EError, match="was not dropped"):
+            _run_check(monkeypatch, check, FakeCluster(rcs))
+
+
+def test_the_webhooks_denial_reaches_the_error_through_the_real_kubectl_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    stderr = f'Error from server: error when creating "STDIN": {_network.WEBHOOK_DENIED}: spec: Invalid value'
+    monkeypatch.setattr(stage_run, "_kubectl_adapter", lambda _env: SimpleNamespace(argv=lambda args, context: args))
+    monkeypatch.setattr(stage_run.ProcessRunner, "run", lambda _self, args, **_k: CommandResult(args, 1, "", stderr, 0))
+    cfg = SimpleNamespace(environ={}, kube_context="ctx", platform_namespace="olf-system")
+    assert _network.WEBHOOK_DENIED in (_network._dry_run_certificate(cfg, []) or "")  # type: ignore[arg-type]
