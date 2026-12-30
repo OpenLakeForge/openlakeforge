@@ -206,19 +206,25 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Pin the published images in the payload catalog
+      - name: Pin the published images in the payload
         # The catalog cannot hold the digest of an image built from its own commit, so the release stamps it in here,
         # before the payload is built: `olf infra deploy` then pulls exactly the images this release published.
         if: needs.prepare.outputs.dry_run == 'false'
         run: |
           set -euo pipefail
-          for image in project-code platform-api duckdb-query query-gateway; do
+          for image in project-code superset platform-api duckdb-query query-gateway; do
             key="${image//-/_}"
             reference="$(cat "artifacts/${image}.digest.txt")"
             pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
-            sed -i -e "/^    ${key}:/d" -e "s|^  images:$|&\n    ${key}: ${pinned}|" release/component-catalog.yaml
+            sed -i -e "/^  images:$/,/^  [^ ]/{/^    ${key}:/d}" -e "s|^  images:$|&\n    ${key}: ${pinned}|" release/component-catalog.yaml
             grep -q "^    ${key}: ${pinned}$" release/component-catalog.yaml
           done
+          # Superset is deployed from its Helm values, not from the catalog, so its pin goes there too.
+          reference="$(cat artifacts/superset.digest.txt)"
+          tag="${{ needs.prepare.outputs.version }}@${reference#*@}"
+          values=infra/helm/values/local/superset.yaml
+          sed -i -e "\\#^  repository: ${reference%@*}\$#{n;s|^  tag: .*|  tag: \"${tag}\"|}" "${values}"
+          grep -q "^  tag: \"${tag}\"$" "${values}"
 
       - name: Setup Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065

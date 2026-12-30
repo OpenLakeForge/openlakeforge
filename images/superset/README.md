@@ -20,12 +20,12 @@ and `olf infra images load superset` do the same two steps without a deploy.
 
 The local full e2e workflow sets `BUILD_SUPERSET_IMAGE`, so the nightly and manual runs test the image built from the checkout rather than the pin.
 
-After a release publishes the change, copy the `superset` digest from that
-release's `component-manifest.json` (`resolved_images`) into the catalog and
-the values file, and record the source fingerprint the check prints in
-`components.image_sources.superset`. `olf check components` fails while the
-recorded fingerprint differs from this directory, so an edit that ships
-without a republish and repin cannot reach a release unnoticed (#1018).
+When you change this directory, record the source fingerprint that `olf check
+components` prints in `components.image_sources.superset`; the check fails until
+you do (#1018). A release pins the image it builds from here in its own package.
+The repository keeps the previous pin until you copy the `superset` digest from
+that release's `component-manifest.json` (`resolved_images`) into the catalog and
+the values file.
 
 It extends the official Superset image with the Trino Python driver so Superset
 can query product Gold Iceberg marts through Trino, and nothing else: it holds no
