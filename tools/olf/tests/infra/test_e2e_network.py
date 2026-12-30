@@ -1,6 +1,6 @@
 import contextlib
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -582,10 +582,175 @@ def test_the_flow_checks_see_the_metrics_rows_only_with_metrics_on(
     monkeypatch.setattr(_network, "check_positive_flows", lambda _cfg, document: seen.append(document) or set())
     monkeypatch.setattr(_network, "check_negative_flows", lambda _cfg, document, _served: seen.append(document))
     monkeypatch.setattr(_network, "check_ingress_callers", lambda _cfg, document: seen.append(document))
+    for name in ("check_apiserver_flows", "check_webhook_flow", "check_kubelet_flow"):
+        monkeypatch.setattr(_network, name, lambda _cfg, document: seen.append(document))
     monkeypatch.setattr(_network, "check_rbac", lambda _cfg: None)
 
     _network.check_network_and_rbac(None)  # type: ignore[arg-type]
 
-    assert len(seen) == 3
+    assert len(seen) == 6
     for document in seen:
         assert document["flows"] == [row for row in FLOWS["flows"] if row["id"] not in dropped]
+
+
+class FakeCluster:
+    """A kubectl that answers the F20, F21 and F47 probes; `rcs` gives curl's exit code per (pod, ip, port)."""
+
+    API = [("10.0.0.2", 6443), ("10.96.0.1", 443)]
+
+    def __init__(
+        self,
+        rcs: Callable[[str, str, int], int],
+        policies: set[str] | None = None,
+        pods: bool = True,
+        webhook: str = "validates",
+        nodes: tuple[str, ...] = ("node-a", "node-b"),
+    ) -> None:
+        self.rcs, self.policies, self.pods, self.webhook, self.nodes = rcs, policies, pods, webhook, nodes
+        self.probes: list[str] = []
+        self.connects: list[tuple[str, str, int]] = []
+        self.dry_runs: list[list[str]] = []
+
+    def __call__(self, _cfg: object, argv: list[str], input_text: str | None = None, **_k: object) -> str:
+        if argv[0] == "run":
+            self.probes.append(argv[1])
+        if argv[0] == "exec":
+            pod = argv[3]
+            ip, port = argv[-1].split("http://")[1].split("/")[0].split(":")
+            self.connects.append((pod, ip, int(port)))
+            rc = self.rcs(pod, ip, int(port))
+            return f"tc={0.001 if rc == 0 else 0.0} rc={rc}"
+        if argv[0] == "create":
+            self.dry_runs.append(argv)
+            names = json.loads(input_text or "")["spec"]["dnsNames"]
+            if self.webhook == "unreachable":
+                raise E2EError("failed calling webhook: context deadline exceeded")
+            if not names and self.webhook == "validates":
+                raise E2EError(f"{_network.WEBHOOK_DENIED}: spec: Invalid value")
+        if argv[:2] == ["get", "networkpolicy"]:
+            return argv[2] if self.policies is None or argv[2] in self.policies else ""
+        if argv[:2] == ["get", "endpoints"]:
+            if argv[-1] == "json":
+                return json.dumps({"subsets": [{"addresses": [{"ip": "10.0.0.2"}]}]})
+            return "6443"
+        if argv[:2] == ["get", "service"]:
+            return "10.96.0.1" if "clusterIP" in argv[-1] else "443"
+        if argv[:2] == ["get", "pod"]:
+            if argv[-1] == "jsonpath={.spec.nodeName}":
+                return "node-a"
+            return "10.244.0.7" if self.pods else ""
+        if argv[:2] == ["get", "nodes"]:
+            items = [
+                {"metadata": {"name": n}, "status": {"addresses": [{"type": "InternalIP", "address": f"ip-{n}"}]}}
+                for n in self.nodes
+            ]
+            return json.dumps({"items": items})
+        return ""
+
+
+def _run_check(monkeypatch: pytest.MonkeyPatch, check: Callable, fake: FakeCluster) -> None:
+    monkeypatch.setattr(_network, "kubectl", fake)
+    monkeypatch.setattr(_network, "SETTLE_SECONDS", 0)
+    monkeypatch.setattr(_network, "POLICY_LAG_RETRY_SECONDS", 0)
+    cfg = SimpleNamespace(
+        namespace="olf-dev",
+        platform_namespace="olf-system",
+        log_collector_namespace="olf-log-collector",
+        distribution_root=Path(__file__).parents[4],
+    )
+    check(cfg, FLOWS)
+
+
+def _denies(cluster_rc: int) -> Callable[[str, str, int], int]:
+    return lambda pod, _ip, _port: cluster_rc if pod.endswith("-deny") else 0
+
+
+@pytest.mark.parametrize("refused", [7, 28])
+def test_every_f20_source_reaches_both_api_server_addresses_and_the_unlisted_pod_neither(
+    monkeypatch: pytest.MonkeyPatch, refused: int
+) -> None:
+    fake = FakeCluster(_denies(refused))
+    _run_check(monkeypatch, _network.check_apiserver_flows, fake)
+
+    f20 = [row["from"] for row in FLOWS["flows"] if row["id"] == "F20"]
+    listed = sum(len(sources) if isinstance(sources, list) else 1 for sources in f20)
+    assert len(fake.probes) == listed + 1
+    for pod in fake.probes:
+        assert {(ip, port) for who, ip, port in fake.connects if who == pod} == set(FakeCluster.API)
+
+
+@pytest.mark.parametrize(
+    ("rcs", "message"),
+    [
+        (lambda *_a: 0, "catalog-metastore-bootstrap.*was not dropped"),  # the unlisted pod gets through
+        (lambda *_a: 28, "did not connect"),  # the listed sources are blocked too
+        (_denies(6), "was not dropped"),  # a broken probe
+        (lambda *_a: 7, "was not dropped"),  # refused everywhere: a refusal proves nothing
+    ],
+)
+def test_f20_fails_on_an_open_neighbour_and_on_a_probe_that_proves_nothing(
+    monkeypatch: pytest.MonkeyPatch, rcs: Callable[[str, str, int], int], message: str
+) -> None:
+    with pytest.raises(E2EError, match=message):
+        _run_check(monkeypatch, _network.check_apiserver_flows, FakeCluster(rcs))
+
+
+def test_f20_skips_a_source_that_is_not_deployed(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeCluster(_denies(28), policies={"olf-flows"})
+    _run_check(monkeypatch, _network.check_apiserver_flows, fake)
+    assert len(fake.probes) == 2  # the stage source and the unlisted pod
+
+
+def test_f21_has_the_api_server_call_the_webhook_without_persisting_anything(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeCluster(_denies(28))
+    _run_check(monkeypatch, _network.check_webhook_flow, fake)
+    assert fake.dry_runs and all("--dry-run=server" in argv for argv in fake.dry_runs)
+    assert [(ip, port) for _, ip, port in fake.connects] == [("10.244.0.7", 10250)]
+
+
+@pytest.mark.parametrize(
+    ("webhook", "rc", "message"),
+    [
+        ("unreachable", 28, "could not have a Certificate validated"),
+        ("accepts-anything", 28, "not rejected by the webhook"),
+        ("validates", 0, "was not dropped"),
+        ("validates", 6, "was not dropped"),
+    ],
+)
+def test_f21_fails_on_a_silent_webhook_and_on_an_open_or_broken_neighbour(
+    monkeypatch: pytest.MonkeyPatch, webhook: str, rc: int, message: str
+) -> None:
+    with pytest.raises(E2EError, match=message):
+        _run_check(monkeypatch, _network.check_webhook_flow, FakeCluster(_denies(rc), webhook=webhook))
+
+
+@pytest.mark.parametrize(("nodes", "target"), [(("node-a", "node-b"), "ip-node-b"), (("node-a",), "ip-node-a")])
+def test_f47_probes_another_node_where_there_is_one(
+    monkeypatch: pytest.MonkeyPatch, nodes: tuple[str, ...], target: str
+) -> None:
+    fake = FakeCluster(_denies(7), nodes=nodes)
+    _run_check(monkeypatch, _network.check_kubelet_flow, fake)
+    assert [(ip, port) for _, ip, port in fake.connects] == [(target, 10250), (target, 10250)]
+
+
+@pytest.mark.parametrize(
+    ("rcs", "message"),
+    [
+        (lambda *_a: 0, "was not dropped"),
+        (lambda *_a: 28, "F47 is blocked"),
+        (lambda *_a: 7, "F47 is blocked"),
+        (_denies(6), "was not dropped"),
+    ],
+)
+def test_f47_fails_on_an_open_neighbour_and_on_a_probe_that_proves_nothing(
+    monkeypatch: pytest.MonkeyPatch, rcs: Callable[[str, str, int], int], message: str
+) -> None:
+    with pytest.raises(E2EError, match=message):
+        _run_check(monkeypatch, _network.check_kubelet_flow, FakeCluster(rcs))
+
+
+@pytest.mark.parametrize("check", [_network.check_webhook_flow, _network.check_kubelet_flow])
+def test_f21_and_f47_skip_a_workload_that_is_not_deployed(monkeypatch: pytest.MonkeyPatch, check: Callable) -> None:
+    fake = FakeCluster(_denies(28), pods=False)
+    _run_check(monkeypatch, check, fake)
+    assert not fake.probes and not fake.dry_runs
