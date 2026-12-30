@@ -53,8 +53,8 @@ PROTECTED = ("postgresql", "polaris", "openmetadata", "dex")
 # runs one shared in the platform namespace, which every stage reaches (ADR 0017).
 TRINO_LABELS = {"app.kubernetes.io/name": "trino", "app.kubernetes.io/component": "coordinator"}
 TRINO_PORTS = [8080]
-# The ingress routes the whole of Dex, so a stage reaches it only from the pods a row names. The denied probe carries the
-# label Dagster's run launcher sets on every run pod, which F34 also selects on.
+# The ingress routes the whole of Dex, so a stage reaches it only from the pods a row names. The denied probe carries
+# the label Dagster's run launcher sets on every run pod, which F34 also selects on.
 INGRESS = "traefik"
 RUN_POD_LABELS = {"app.kubernetes.io/component": "run_worker"}
 # ADR 0017 exceptions E4 and E5 read Secrets cluster-wide by design.

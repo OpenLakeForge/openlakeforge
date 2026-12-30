@@ -444,7 +444,12 @@ def _with_a_stage_caller() -> dict:
 def test_no_stage_pod_reaches_the_ingress_and_only_superset_web_reaches_dex_from_a_stage() -> None:
     assert _network.ingress_callers(FLOWS) == ([], [8443, 8000])
     dex = FLOWS["workloads"]["dex"]
-    sources = [s for row in FLOWS["flows"] if row["to"].get("pods") == dex for s in row["from"] if "scope" in s]
+    sources = [
+        source
+        for row in FLOWS["flows"]
+        if row["to"].get("pods") == dex
+        for source in (row["from"] if isinstance(row["from"], list) else [row["from"]])
+    ]
     assert [s for s in sources if s["scope"] == "stage"] == [{"scope": "stage", "pods": {"app": "superset"}}]
 
 

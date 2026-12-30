@@ -994,16 +994,16 @@ module "superset" {
   # minted by the platform API module's Job, which this waits for.
   platform_api_user = local.platform_api_enabled ? module.platform_api[0].superset_user : null
   oidc = !local.identity_deployed ? null : {
-    issuer_url        = local.identity_oidc.issuer_url
-    role_claim        = local.identity_oidc.role_claim
-    role_mapping      = local.identity_oidc.role_mapping
-    grants            = local.identity_roles.grants.reporting
-    sign_out_url      = local.sign_out_url
-    scope             = local.identity_scope
-    client_id         = local.identity_oidc.clients.superset.client_id
-    secret_ref        = local.identity_oidc.clients.superset.secret_ref
-    secret_namespace  = kubernetes_namespace_v1.shared.metadata[0].name
-    internal_url      = local.identity_oidc.internal_url
+    issuer_url       = local.identity_oidc.issuer_url
+    role_claim       = local.identity_oidc.role_claim
+    role_mapping     = local.identity_oidc.role_mapping
+    grants           = local.identity_roles.grants.reporting
+    sign_out_url     = local.sign_out_url
+    scope            = local.identity_scope
+    client_id        = local.identity_oidc.clients.superset.client_id
+    secret_ref       = local.identity_oidc.clients.superset.secret_ref
+    secret_namespace = kubernetes_namespace_v1.shared.metadata[0].name
+    internal_url     = local.identity_oidc.internal_url
 
     database_redirect_uri = "${local.route_scheme}://superset-${each.key}.${local.base_domain}/api/v1/database/oauth2/"
     people_catalog        = "lakehouse_${each.key}"

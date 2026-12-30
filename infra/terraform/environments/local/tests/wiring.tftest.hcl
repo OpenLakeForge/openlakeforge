@@ -946,8 +946,8 @@ run "onprem_callers_of_the_issuer_reach_its_public_address" {
 
   assert {
     condition = one([for f in local.policy_flows : f if f.id == "F55"]) == {
-      id   = "F55"
-      from = { scope = "shared", pods = { "app.kubernetes.io/name" = "openmetadata", "app.kubernetes.io/instance" = "openmetadata" } }
+      id    = "F55"
+      from  = { scope = "shared", pods = { "app.kubernetes.io/name" = "openmetadata", "app.kubernetes.io/instance" = "openmetadata" } }
       to    = { scope = "any" }
       ports = [443]
       tag   = "T"
