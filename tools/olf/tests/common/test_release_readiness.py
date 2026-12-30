@@ -1,3 +1,5 @@
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -670,6 +672,39 @@ def test_release_bundle_ships_the_catalog_the_payload_job_stamped() -> None:
     assert f'cp {downloaded["path"]}/component-catalog.yaml "${{bundle_dir}}/component-catalog.yaml"' in assemble
     assert "cp release/component-catalog.yaml" not in assemble
     assert assemble.count('--catalog "${bundle_dir}/component-catalog.yaml"') == 2  # manifest and compatibility matrix
+
+
+def test_the_release_pins_every_image_it_builds_where_a_deploy_reads_it(tmp_path: Path) -> None:
+    """0.9.0 nearly shipped a new Superset image that its own package did not deploy."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
+    built = [entry["image"] for entry in jobs["build"]["strategy"]["matrix"]["include"]]
+    script = next(
+        step["run"]
+        for step in jobs["python-packages"]["steps"]
+        if step.get("name") == "Pin the published images in the payload"
+    ).replace("${{ needs.prepare.outputs.version }}", "9.9.9")
+    for folder in ("infra", "images"):
+        shutil.copytree(ROOT / folder, tmp_path / folder, ignore=shutil.ignore_patterns(".terraform", "*.tfstate*"))
+    (tmp_path / "release").mkdir()
+    shutil.copy(ROOT / "release/component-catalog.yaml", tmp_path / "release")
+    (tmp_path / "artifacts").mkdir()
+    digests = {image: f"sha256:{index:064x}" for index, image in enumerate(built, start=1)}
+    for image, digest in digests.items():
+        reference = f"ghcr.io/openlakeforge/openlakeforge/{image}@{digest}\n"
+        (tmp_path / f"artifacts/{image}.digest.txt").write_text(reference)
+
+    subprocess.run(["bash", "-c", script], cwd=tmp_path, check=True)
+
+    catalog = load_catalog(tmp_path / "release/component-catalog.yaml")
+    for image, digest in digests.items():
+        pinned = f"ghcr.io/openlakeforge/openlakeforge/{image}:9.9.9@{digest}"
+        assert catalog["components"]["images"][image.replace("-", "_")] == pinned
+    values = "infra/helm/values/local/superset.yaml"
+    before, after = (yaml.safe_load((root / values).read_text()) for root in (ROOT, tmp_path))
+    before["image"]["tag"] = f"9.9.9@{digests['superset']}"
+    assert after == before
+    result = _readiness._check_images_match_deployment_sources(tmp_path, catalog)
+    assert result.ok, result.detail
 
 
 def test_release_cli_exposes_bundle_building_without_a_shell_wrapper() -> None:
