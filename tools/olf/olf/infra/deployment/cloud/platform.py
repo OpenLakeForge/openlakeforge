@@ -27,6 +27,7 @@ from olf.infra.deployment.local.platform import (
     require_no_shared_namespace_replacement,
     require_no_stage_removal,
 )
+from olf.infra.deployment.state_repair import repair_null_identities
 from olf.infra.deployment.storage_resize import grow_seaweedfs_volumes, plan_storage_resize
 
 _NAMESPACE_RESOURCE_ADDR = "kubernetes_namespace_v1.shared"
@@ -191,6 +192,7 @@ def platform_up(
                     kubeconfig=config.paths.kubeconfig_path,
                     env=env,
                 )
+        repair_null_identities(config.paths, tools, env=env)
         tools.terraform.apply(platform_dir, variables={**variables, **(adopt or {})}, env=env)
 
     grow_seaweedfs_volumes(config, tools, kube_context=facts.kube_context, env=env)

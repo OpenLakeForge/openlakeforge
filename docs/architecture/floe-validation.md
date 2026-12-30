@@ -163,12 +163,13 @@ The Deployment Profile chooses what does the work, with
   variables the dbt profile reads), which owns its stage's catalog.
 
 The job exists on every stage. Its `iceberg_maintenance_weekly` schedule
-(Sundays 04:00 UTC) exists only on `prod` and is `STOPPED`, like the product
-schedules above. Start the job from the Dagster UI, or enable the schedule.
+exists only on `prod` and is `STOPPED`, like the product schedules above. It is
+set for Sundays at 04:00 UTC;
+[`maintenance.yml`](../reference/descriptors.md#maintenanceyml) changes the time
+and keeps the name. Start the job from the Dagster UI, or enable the schedule.
 
-Set the last four keys below for each layer, for every run, in the Deployment Profile:
-[`spec.maintenance.silver` and `spec.maintenance.gold`](../reference/deployment-profile.md#specmaintenancesilver-and-specmaintenancegold).
-Run config wins over the profile for that run, on every layer it maintains.
+Set the last four keys below for each layer, for every run, in the same file.
+Run config wins over it for that run, on every layer it maintains.
 
 | Run config key (`ops.maintain_iceberg.config`) | Default | Meaning |
 | --- | --- | --- |
@@ -179,7 +180,7 @@ Run config wins over the profile for that run, on every layer it maintains.
 | `orphan_delay_days` | `7` | Unreferenced files younger than this are kept, because an in-flight Floe Job or dbt run may have written them. Keep it longer than your longest one. |
 | `compact` | `false` | Rewrite small files first. See [Compaction](#compaction). |
 
-The profile refuses a value below 7 days or 10 snapshots, and run config with one
+`olf check contracts` refuses a value below 7 days or 10 snapshots, and run config with one
 fails the run before it touches a table.
 Floe's retry guard reads the snapshots that recent, and Trino refuses less than 7 days
 (`iceberg.expire-snapshots.min-retention` and
@@ -214,9 +215,9 @@ expires.
 
 Trino's `optimize` rewrites the files below 100 MB and reports nothing about it.
 Bergman rewrites a partition when at least 5 files and 30 % of its files are
-small, or when 10 % of its rows are deleted, and leaves it alone until its newest
-file is an hour old. A table it had something to rewrite in has a `compaction`
-result, explained by `detail`:
+small, or when 10 % of its rows are deleted, however recently it was written. A
+table it had something to rewrite in has a `compaction` result, explained by
+`detail`:
 
 - `due`: a dry run would have rewritten it.
 - `succeeded`: with `data_files_read` and `data_files_written`.
@@ -224,6 +225,11 @@ result, explained by `detail`:
 - `refused`: Bergman cannot rewrite this table safely and left it as it was. For
   example, it writes only Parquet, and would misread files with nested columns
   imported through PyIceberg's `add_files`.
+
+A load and a compaction of the same table can overlap. When the compaction
+commits first, Floe repeats its merge on the new files. A Trino `MERGE` fails with
+`Cannot commit, missing data files` and changes nothing, so the product run fails;
+run it again. Prefer a time when few products run.
 
 A compaction killed midway can leave unfinished multipart uploads. olf removes them
 after 7 days on `local`, `onprem` with SeaweedFS, `scaleway`, `ovhcloud` and `aws`; on
@@ -248,20 +254,20 @@ Gold on Polars.
 
 The full e2e suite (`olf infra e2e run --suite full`) launches the job
 three times through Dagster: `dry_run: true`, then `false`, then `false` again
-with `compact: true` when the engine is Bergman, with the profile's retention. It
+with `compact: true` when the engine is Bergman, with the project's retention. It
 checks that the run used the profile's engine, that every Silver and Gold table has a result and
 no `error`, that a dry run removes no snapshot, that a real run removes only
 those it reports, and that no run changes a row count. A freshly deployed stack
 has no snapshot older than 7 days, so there the real run proves that the job
 runs with the stage's credentials and leaves the tables intact, not that
 anything is deleted. The rerun must leave every table as the first real run
-left it.
+left it, apart from those it reports as compacted.
 
 Without a cluster,
 [`test_iceberg_maintenance_bergman.py`](../../tools/olf/tests/runtime/test_iceberg_maintenance_bergman.py)
 runs the Bergman the image pins over simulated weeks of local tables, and shows what the live run cannot: storage
 stops growing, the manifests of a table replaced as dbt-polars does stay under 16, an interrupted write is removed
-only after 7 days, and a slow write still commits. The `trino`
+only after 7 days, a slow write still commits, and a table written a moment ago is compacted. The `trino`
 engine has no such test.
 
 ### Time travel after maintenance
@@ -303,9 +309,11 @@ a new table on every build, and loses the history.
 ### Run maintenance by hand
 
 `olf infra maintenance run` launches the job through Dagster, waits for the
-run and prints one row per table. It works whether or not the weekly schedule
+run and prints one row per table. It works whether or not the schedule
 is enabled; `--stage` defaults to `dev`, and `--layer silver` or `--layer gold`
-limits it to one layer. The job uses the profile's settings for each layer.
+limits it to one layer. The job uses the settings for each layer in the
+[`maintenance.yml`](../reference/descriptors.md#maintenanceyml) of the deployed
+revision.
 
 ```bash
 olf infra maintenance run --dry-run --stage prod

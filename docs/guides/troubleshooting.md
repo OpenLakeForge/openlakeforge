@@ -172,9 +172,10 @@ A Kubernetes resource whose create failed after the object existed (a rollout
 or Job wait that timed out) can be stored with an empty identity. Every later
 apply or destroy then stops with `Error: Unexpected Identity Change`, or with
 `Error: Invalid provider configuration` on `olf` 0.9.0-beta.1 and earlier.
-`olf infra deploy` and `olf infra destroy` remove that empty identity first, so
-upgrade `olf` and run the command again. The deploy then replaces the resource
-and waits for it again: if it still does not start, look at its pod first.
+`olf infra deploy` and `olf infra destroy` remove that empty identity first, on
+every provider and wherever the state is kept, so upgrade `olf` and run the
+command again. The deploy then replaces the resource and waits for it again: if
+it still does not start, look at its pod first.
 
 ## On your own cluster (onprem)
 

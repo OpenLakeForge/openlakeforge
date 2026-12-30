@@ -35,10 +35,10 @@ def check_iceberg_maintenance(cfg: E2EConfig) -> None:
     with dagster_client(cfg) as client:
         state = table_state(cfg, tables)
         past_window: dict[tuple[str, str], int] = {}
-        # The last real run is the rerun an interrupted job relies on: it must find nothing left to do.
+        # The last real run is the rerun an interrupted job relies on: only compaction may be left to do.
         for dry_run, rerun in _RUNS:
-            # Bergman leaves a partition alone until its newest file is an hour old, so there compacting a fresh
-            # stack must change nothing. Trino would rewrite at once, so the profile's own `compact` is overridden too.
+            # Only Bergman reports which tables it compacted, so only there can the rerun compact and still prove that
+            # it left the others alone. The profile's own `compact` is overridden for the same reason.
             compact = rerun and engine == "bergman"
             run_id, metadata = run_job(cfg, client, {"dry_run": dry_run, "compact": compact})
             if metadata.get("engine") != engine:
@@ -48,9 +48,16 @@ def check_iceberg_maintenance(cfg: E2EConfig) -> None:
                 )
             after = table_state(cfg, tables)
             past_window = check_result(metadata, state, after, dry_run=dry_run, past_window=past_window)
-            if rerun and after != state:
-                raise E2EError(f"{JOB} rerun changed tables: {state} -> {after}")
+            compacted = _compacted(metadata)
+            changed = {key for key in state if after[key] != state[key]} - compacted
+            if rerun and changed:
+                raise E2EError(f"{JOB} rerun changed tables {sorted(changed)}: {state} -> {after}")
             state = after
+
+
+def _compacted(metadata: Mapping[str, Any]) -> set[tuple[str, str]]:
+    results = metadata.get("results") or []
+    return {(result["schema"], result["table"]) for result in results if result.get("compaction") == "succeeded"}
 
 
 def _engine(cfg: E2EConfig) -> str:
@@ -141,7 +148,7 @@ def check_result(
 
     A dry run removes nothing. A real run removes at most the snapshots the dry run counted past the window, an upper
     bound, and exactly those it reports, where the engine counts them (Trino does not). Merging a table's manifests
-    adds one.
+    adds one. A compaction adds one per group of files and does not say how many, so there only the rows are compared.
     """
     results = {(result.get("schema"), result.get("table")): result for result in metadata.get("results") or []}
     changed = [
@@ -149,6 +156,7 @@ def check_result(
     ]
     if changed:
         raise E2EError(f"{JOB} changed row counts: {', '.join(changed)}")
+    compacted = _compacted(metadata)
     counted: dict[tuple[str, str], int] = {}
     for key, (snapshots, _rows) in before.items():
         name, result = ".".join(key), results.get(key)
@@ -156,6 +164,8 @@ def check_result(
             raise E2EError(f"{JOB} reported no result for {name}.")
         if "error" in result:
             raise E2EError(f"{JOB}: {name} failed: {result['error']}")
+        if key in compacted:
+            continue
         remaining, expired = after[key][0], result.get("expired_snapshots")
         if dry_run:
             counted[key] = int(result["expired_snapshots"])

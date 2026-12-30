@@ -45,6 +45,10 @@ LOCAL_CA_ISSUER = "local-ca"  # the ClusterIssuer that signs with the `local-ca`
 CA_CONFIGMAP = "olf-local-ca"
 # The Job `publish-local-ca-<revision>` of `modules/access/in-cluster-resolution`; its revision ignores the certificate.
 PUBLISH_CA_JOBS = "app.kubernetes.io/name=in-cluster-resolution"
+# The alert evaluator's prefixes in the ops bucket (ADR 0023, decision 3). Its CronJob, in the shared namespace, runs
+# through the restore.
+ALERTS_PREFIX = "alerts/"
+ALERT_STATE_PREFIX = "alerts/state/"
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -282,9 +286,13 @@ def _upload_objects(
     """Make each bucket hold exactly the backup's objects: upload them, delete the rest, then list and compare.
 
     Objects written after the backup are deleted, because the pipelines read whatever a prefix holds (Silver globs
-    every `*.csv` in Bronze), so a stray file would be ingested as data the backup never held. The exception is a log
-    in the ops bucket that the backup does not hold: the collector keeps shipping during a restore, so it is neither
-    deleted nor compared.
+    every `*.csv` in Bronze), so a stray file would be ingested as data the backup never held. The exception is what
+    the log collector and the alert evaluator write to the ops bucket, since both keep running during a restore: an
+    object of theirs that the backup does not hold is neither deleted nor compared.
+
+    The evaluator's live state also wins over the backup's, and is never compared: it is the only record of the alerts
+    opened since the backup, and one it forgets is never closed at its receiver. The backup's copy fills in only what a
+    rebuilt stack does not have yet.
     """
     if not manifest.buckets:
         return
@@ -292,23 +300,25 @@ def _upload_objects(
     with open_store(manifest.buckets[0].name, shared_namespace, environ) as client:
         for bucket in manifest.buckets:
             inventory: dict[str, int] = json.loads(_inside(directory, bucket.inventory_file).read_text())
-            for key in sorted(inventory):
+            is_ops = bucket.name == ops_bucket
+            still_written = (*s3.log_prefixes(manifest.stages), ALERTS_PREFIX) if is_ops else ()
+            rewritten = (ALERT_STATE_PREFIX,) if is_ops else ()
+            live = _listing(client, bucket.name) if is_ops else {}
+            for key in sorted(key for key in inventory if not (key in live and key.startswith(rewritten))):
                 client.upload_file(str(_inside(directory, f"objects/{bucket.name}/{key}")), bucket.name, key)
-            shipped = tuple(s3.log_prefixes(manifest.stages)) if bucket.name == ops_bucket else ()
 
             # One request per key; a bucket with thousands of post-backup objects would want delete_objects.
             for key in sorted(set(_listing(client, bucket.name)) - set(inventory)):
-                if not key.startswith(shipped):
+                if not key.startswith(still_written):
                     client.delete_object(Bucket=bucket.name, Key=key)
+            expected = {key: size for key, size in inventory.items() if not key.startswith(rewritten)}
             present = {
                 key: size
                 for key, size in _listing(client, bucket.name).items()
-                if key in inventory or not key.startswith(shipped)
+                if key in expected or not key.startswith(still_written)
             }
-            if present != inventory:
-                wrong = sorted(
-                    key for key in inventory.keys() | present.keys() if present.get(key) != inventory.get(key)
-                )
+            if present != expected:
+                wrong = sorted(key for key in expected.keys() | present.keys() if present.get(key) != expected.get(key))
                 raise BackupError(f"bucket {bucket.name} does not match its inventory (key and size) at: {wrong[:5]}")
             log.info(f"Restored bucket {bucket.name}: {len(inventory)} objects.")
 

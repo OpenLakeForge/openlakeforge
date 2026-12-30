@@ -42,6 +42,8 @@ class Plugin(BasePlugin):
 
     def configure_connection(self, conn: Any) -> None:
         self._conn = conn
+        # DuckDB's cache of remote files fills memory_limit on a large Silver read, and the pod is then OOMKilled.
+        conn.execute("SET enable_external_file_cache = false")
         # DuckDB's default, 80% of the pod's limit, leaves too little for the rest of the process on a small pod.
         limit = container_memory_limit()
         if limit is not None:

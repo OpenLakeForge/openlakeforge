@@ -30,6 +30,7 @@ from pyiceberg.catalog import Catalog, load_catalog  # noqa: E402
 from pyiceberg.catalog.rest import CommitTableRequest  # noqa: E402
 from pyiceberg.expressions import AlwaysTrue  # noqa: E402
 from pyiceberg.io.pyarrow import ArrowScan, _dataframe_to_data_files  # noqa: E402
+from pyiceberg.manifest import ManifestEntryStatus  # noqa: E402
 from pyiceberg.table import Table  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -224,7 +225,9 @@ def _build_table(catalog: Catalog, name: str, **properties: str) -> tuple[Table,
     return table, data_files
 
 
-def _maintain(catalog: Catalog, clock: _Clock | None = None, *, dry_run: bool = False) -> dict[str, dict]:
+def _maintain(
+    catalog: Catalog, clock: _Clock | None = None, *, dry_run: bool = False, compact: bool = False
+) -> dict[str, dict]:
     """The job's default settings; one result per table name."""
     behind = 0
     if clock is not None:
@@ -233,7 +236,7 @@ def _maintain(catalog: Catalog, clock: _Clock | None = None, *, dry_run: bool = 
     results = maintain_tables(
         catalog,
         ["sales_gold"],
-        compact=False,
+        compact=compact,
         older_than_days=7 + behind,
         retain_last=10,
         orphan_delay_days=7 + behind,
@@ -261,9 +264,10 @@ def test_old_snapshots_and_their_unreferenced_files_go_while_every_ref_keeps_its
     # 23 snapshots, less the newest 10 of each branch: 10 of main, and 3 of replay, the tagged one among them
     assert result["expired_snapshots"] == 10
     assert len(table.snapshots()) == 13
-    # builds 1 and 2 are held by the refs, 8 to 12 by the newest 10 snapshots, and 7 because the oldest of those 10
-    # is the one that removed it: Bergman deletes a data file only with the snapshot that removed it
-    assert {build for build, path in data_files.items() if path.exists()} == {1, 2, 7, 8, 9, 10, 11, 12}
+    # builds 1 and 2 are held by the refs, 8 to 12 by the newest 10 snapshots; the data files of those builds are left
+    scans = [table.scan(snapshot_id=snapshot.snapshot_id).to_arrow() for snapshot in table.snapshots()]
+    assert {row["build"] for rows in scans for row in rows.to_pylist()} == {1, 2, 8, 9, 10, 11, 12}
+    assert {build for build, path in data_files.items() if path.exists()} == {1, 2, 8, 9, 10, 11, 12}
     assert not old_stray.exists()
     assert young_stray.exists()
     deleted = before.keys() - _files(tmp_path).keys()
@@ -337,10 +341,10 @@ def _kinds(table: Table) -> dict[str, list[int]]:
 def test_weekly_maintenance_bounds_the_storage_of_a_table_replaced_daily(
     tmp_path: Path, catalog: Catalog, clock: _Clock
 ) -> None:
-    # A replace is two snapshots, so the 7-day window (14) decides what stays, not the newest 10. Its oldest one holds
-    # the data file it removed, the eighth. The metadata log keeps 20 earlier files here, each listing that log: at 8
-    # commits a week, every kept file has a full log, and the bytes level off, from commit 40, in week 5.
-    bounds = {"data": 8, "manifest list": 14, "manifest": 14, "metadata": 21}
+    # A replace is two snapshots, so the 7-day window (14) decides what stays, not the newest 10. The metadata log keeps
+    # 20 earlier files here, each listing that log: at 8 commits a week, every kept file has a full log, and the bytes
+    # level off, from commit 40, in week 5.
+    bounds = {"data": 7, "manifest list": 14, "manifest": 14, "metadata": 21}
     settled, weeks, control_weeks = 6, 10, 6
     catalog.create_namespace("unmaintained")
     schema = pa.schema([("build", pa.int64())])
@@ -420,6 +424,27 @@ def test_weekly_maintenance_merges_the_manifests_dbt_polars_leaves(
     # one more manifest a build until there are 10 at maintenance; without the merge the last week would end with 42
     assert counts == [(7, 7), (14, 1), (8, 8), (15, 1), (8, 8), (15, 1)]
     assert _rows(table) == [{"build": 41}]
+
+
+def test_a_table_written_a_moment_ago_is_compacted_and_the_commit_lists_the_files_it_replaced(catalog: Catalog) -> None:
+    table = catalog.create_table(("sales_gold", "events"), pa.schema([("id", pa.int64())]))
+    for batch in range(6):
+        table.append(pa.table({"id": [batch]}))
+    replaced = set(table.inspect.files()["file_path"].to_pylist())
+
+    assert _maintain(catalog, compact=True)["events"]["compaction"] == "succeeded"
+
+    assert sorted(row["id"] for row in _rows(table)) == list(range(6))
+    assert len(table.inspect.files()) == 1
+    # Trino checks this list before it commits a MERGE planned on the old files. Bergman 0.7.0 left it out, so the
+    # MERGE committed and every row it had updated was there twice.
+    removed = {
+        entry.data_file.file_path
+        for manifest in table.current_snapshot().manifests(table.io)
+        for entry in manifest.fetch_manifest_entry(table.io, discard_deleted=False)
+        if entry.status == ManifestEntryStatus.DELETED
+    }
+    assert removed == replaced
 
 
 def test_a_build_in_progress_while_its_manifests_are_merged_still_commits(

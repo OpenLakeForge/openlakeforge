@@ -17,11 +17,60 @@ for how a release is cut and verified.
 
 ## [Unreleased]
 
+### Added
+
+- The optional `lakehouse_code/maintenance.yml` sets when `iceberg_maintenance` runs on `prod`, as a five-field cron
+  expression in UTC. Tables loaded in small batches need it daily or more often. Without the file nothing changes:
+  Sundays at 04:00. The schedule keeps the name `iceberg_maintenance_weekly`, so one you enabled stays enabled.
+
+### Changed
+
+- **Breaking:** `spec.maintenance.silver` and `spec.maintenance.gold` move from the Deployment Profile to
+  `lakehouse_code/maintenance.yml`, next to the schedule. The fields, defaults and smallest values stay the same, and
+  olf refuses a profile that still has them. `spec.maintenance.engine` stays in the profile.
+- The project-code image carries [Bergman](https://github.com/hupe1980/bergman) 0.8.0. A compaction now records
+  which files it replaced, so a Spark or Flink `DELETE`, `UPDATE` or `MERGE` that runs at the same time notices them
+  instead of leaving rows it should have deleted. A replaced data file is now deleted as soon as no remaining snapshot
+  reads it, where it used to stay until the snapshot that removed it expired too.
+- The project-code image bumps `pyarrow` to 26.0.1, which fixes a critical flaw in the Brotli decoder it bundles
+  (CVE-2026-111497).
+
 ### Fixed
 
+- **A Gold merge on Trino that ran while `iceberg_maintenance` compacted the same table could leave every
+  updated row there twice.** Both runs succeeded. It needs `compact: true` with the `bergman` engine, which is
+  off by default. Bergman 0.7.0 did not record the files it had replaced; 0.8.0 does, so the merge now fails and
+  can be run again. Deploy the project of each stage to get it. The upgrade does not repair a table: if you
+  compacted while products ran, look for repeated keys in incremental Gold models and rebuild those with
+  `olf infra product run <product> --stage <stage> --full-refresh gold`.
+- With `bergman`, `compact: true` now also compacts a table that is loaded more often than once an hour. It
+  was skipped on every run, with nothing in the result to say so.
 - On `local` and `onprem`, a component that did not start in time no longer blocks every later
   `olf infra deploy` and `olf infra destroy`. olf tried to repair the Terraform state with an import that
   could not work, which ended in "Invalid provider configuration"; it now removes the empty record itself.
+- The cloud providers get the same repair. They had none, so a component that did not start in time stopped
+  every retry, deploy and destroy with "Unexpected Identity Change".
+- Gold builds on `spec.compute.engine: duckdb` no longer run out of memory because DuckDB caches the
+  Silver files it reads. The cache could fill all of DuckDB's memory limit; it is now off.
+- `olf infra deploy` and `olf infra restore` no longer stop when one connection to the Kubernetes API is lost,
+  for example on `Unable to connect to the server: dial tcp ... i/o timeout`. olf now runs a `kubectl` command up
+  to three times when it could not connect. A command that may have reached the cluster is never repeated.
+- `olf infra restore` no longer forgets alerts opened since the backup. It put the backup's copy of the
+  alert state over the current one, so an alert opened while the restore had services stopped was never
+  closed and its GitHub discussion stayed open. The current state and the alert history are now kept,
+  and an alert evaluation during the restore can no longer fail it (#339).
+- A stack on Scaleway no longer stops working when Scaleway moves the address of the Kubernetes API. The network
+  policies allowed only the address read at the last deploy, so runs failed and the platform API answered 503 until
+  the next deploy. They now allow the whole private network of the cluster on the API ports. Run
+  `olf infra deploy` once to apply it (#339).
+
+### Migration notes
+
+- If your profile sets `spec.maintenance.silver` or `spec.maintenance.gold`, move those blocks, unchanged, to the top
+  level of `lakehouse_code/maintenance.yml`, with `apiVersion: openlakeforge.io/v1beta1` and
+  `kind: MaintenancePolicy`. Then deploy a new project revision and promote it to every stage. A revision built with
+  0.9.0-beta.1 does not read the file: if you activate one again with this olf, its maintenance keeps only the default
+  7 days and 10 snapshots. Turn off `iceberg_maintenance_weekly` on `prod` first if you need to keep more.
 
 ## [0.9.0-beta.1] - 2026-12-28
 

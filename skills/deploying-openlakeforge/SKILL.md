@@ -51,7 +51,8 @@ instead of an installed `olf`.
 | Ports 80 and 443 free on `127.0.0.1` (local) | `lsof -nP -iTCP:80 -sTCP:LISTEN` prints nothing |
 | 4 CPUs and 16 GB of memory for Docker | `docker info` |
 
-Install, pinning the version the project uses (see its releases):
+Install, pinning the version the project uses (see its releases). With uv, a beta
+(`0.9.0b1`) also needs `--prerelease allow`:
 
 ```bash
 uv tool install "openlakeforge==<version>" --python 3.12

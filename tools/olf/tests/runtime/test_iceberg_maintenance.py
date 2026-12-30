@@ -1,6 +1,6 @@
 """`maintain_tables` against real Iceberg tables on local disk, with a stand-in for the Bergman binary.
 
-The stand-in answers with the JSON Bergman 0.7.0 prints and records how it was called; the real binary is only in the
+The stand-in answers with the JSON Bergman 0.8.0 prints and records how it was called; the real binary is only in the
 project-code image.
 """
 
@@ -152,7 +152,7 @@ def test_each_operation_is_its_own_command_and_no_secret_is_written(catalog: Cat
         }
         # Nothing is left for a policy stored in the catalog or a table's properties to decide.
         assert config["defaults"] == {
-            "compaction": {"enabled": True, "max_sort_memory": 512 * 1024**2},
+            "compaction": {"enabled": True, "max_sort_memory": 512 * 1024**2, "trigger": {"min_file_age": "0s"}},
             "manifests": {"rewrite": True, "min_count_to_merge": 10},
             "snapshots": {"enabled": True, "max_age": "7d", "min_to_keep": 10, "delete_files": True},
             "orphans": {"enabled": True, "mode": "delete", "older_than": "7d"},

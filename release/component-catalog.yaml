@@ -123,7 +123,7 @@ components:
     dagster_busybox: docker.io/busybox:1.28@sha256:141c253bc4c3fd0a201d32dc1f493bcf3fff003b6df416dea4f41046e0f37d47
     opensearch: opensearchproject/opensearch:3.3.2@sha256:798cf28e226a32f5c928dd1ed9478dd3a33d2212176aad3679020088ad3afa1a
     project_code_base: python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
-    bergman: ghcr.io/hupe1980/bergman:0.7.0@sha256:49c3a43c6be0111b422ca8db711a073c76e8d3b12032c6b967a641d63862bd59
+    bergman: ghcr.io/hupe1980/bergman:0.8.0@sha256:e0ffa6d79d1764cee20a296e7c6ce3c71693b2d510d54341d5ac3a0d1eb851db
     platform_api: ghcr.io/openlakeforge/openlakeforge/platform-api:0.9.0-beta.1@sha256:c86ff08178932b6dda96c7b6f6a311a673cd6dae05ba72a2391f65a18607c421
     superset_base: apache/superset:7.0.0rc3@sha256:7b1737c55350b1c744879ec99d5faccd472d16d55097ae6d9e8cd43e62bd1c77
     superset: ghcr.io/openlakeforge/openlakeforge/superset:0.5.1-alpha.3@sha256:e884c3ee1c3fa9ad78685a6867b9b809a125661df76b65f19dc17e2057b3698b
