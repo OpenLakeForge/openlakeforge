@@ -15,6 +15,11 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
+## [Unreleased]
+
+- A published release now ships the Superset image built from that release's
+  own `images/superset`, not the one an earlier release published.
+
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in

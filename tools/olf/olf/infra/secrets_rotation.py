@@ -152,7 +152,7 @@ def builds_superset_image(context: Any) -> bool:
     import platform
 
     provider = _local_provider(context)
-    if not provider.config.features.analytics_enabled:
+    if not provider.config.platform_features.analytics_enabled:
         return False
     arch = provider.tools.docker.server_arch(env=provider.env) or platform.machine()
     return bool(provider.config.images.builds_superset(arch))

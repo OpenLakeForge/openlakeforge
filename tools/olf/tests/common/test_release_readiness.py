@@ -210,6 +210,64 @@ def test_check_image_source_pins_flags_an_entry_without_a_fingerprint_scheme(tmp
     assert "trino" in result.detail
 
 
+def _changed_source(tmp_path: Path) -> tuple[Path, dict, str, str]:
+    """A checkout whose superset source moved on from the recorded pin: (root, catalog, recorded, current)."""
+    root, catalog = _superset_source_checkout(tmp_path)
+    recorded = catalog["components"]["image_sources"]["superset"]
+    (root / "images/superset/other_module.py").write_text("import trino_settings\n")
+    current = _readiness._image_source_fingerprint(root, "superset", {"superset_base": _SUPERSET_BASE_REF})
+    return root, catalog, recorded, current
+
+
+def test_check_image_source_pins_passes_when_the_change_is_recorded_as_pending(tmp_path: Path) -> None:
+    root, catalog, _recorded, current = _changed_source(tmp_path)
+
+    refused = _readiness._check_image_source_pins(root, catalog)
+    assert not refused.ok
+    assert f"'superset: {current}' under components.image_sources_pending" in refused.detail
+
+    catalog["components"]["image_sources_pending"] = {"superset": current}
+    result = _readiness._check_image_source_pins(root, catalog)
+    assert result.ok, result.detail
+
+
+@pytest.mark.parametrize(
+    ("pending", "changed", "reason"),
+    [
+        ("sha256:" + "c" * 64, True, "does not match"),
+        ("sha256:" + "c" * 64, False, "does not match"),
+        ("recorded", True, "nothing is pending"),
+        ("recorded", False, "nothing is pending"),
+        (None, True, "does not match"),
+    ],
+)
+def test_check_image_source_pins_flags_a_pending_entry_that_is_not_the_unpublished_source(
+    tmp_path: Path, pending: str | None, changed: bool, reason: str
+) -> None:
+    if changed:
+        root, catalog, _recorded, _current = _changed_source(tmp_path)
+    else:
+        root, catalog = _superset_source_checkout(tmp_path)
+    if pending == "recorded":
+        pending = catalog["components"]["image_sources"]["superset"]
+    catalog["components"]["image_sources_pending"] = {"superset": pending}
+
+    result = _readiness._check_image_source_pins(root, catalog)
+
+    assert not result.ok
+    assert reason in result.detail
+
+
+def test_check_image_source_pins_flags_a_pending_entry_without_a_fingerprint_scheme(tmp_path: Path) -> None:
+    root, catalog = _superset_source_checkout(tmp_path)
+    catalog["components"]["image_sources_pending"] = {"trino": "sha256:" + "a" * 64}
+
+    result = _readiness._check_image_source_pins(root, catalog)
+
+    assert not result.ok
+    assert "image_sources_pending entries with no fingerprint scheme: trino" in result.detail
+
+
 def test_image_source_fingerprint_ignores_pycache(tmp_path: Path) -> None:
     """Importing a module from images/superset writes __pycache__ there on a dev machine; it is not build input."""
     root, _catalog = _superset_source_checkout(tmp_path)

@@ -228,6 +228,16 @@ jobs:
       - name: Setup uv
         uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081
 
+      - name: Pin the published Superset image in the payload
+        # Pinned on every release, so that a distribution never ships an image older than its images/superset. Unlike
+        # the images above, the catalog also records its source fingerprint and the Helm values repeat the pin.
+        if: needs.prepare.outputs.dry_run == 'false'
+        run: |
+          set -euo pipefail
+          reference="$(cat artifacts/superset.digest.txt)"
+          uv run --project tools/olf --locked olf release workflow stamp-superset \
+            "${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
+
       - name: Build reproducible platform payload twice
         run: |
           set -euo pipefail
@@ -265,6 +275,12 @@ jobs:
           cd "${work_dir}"
           OLF_HOME="${olf_home}" "${tool_bin}/olf" version --json
           OLF_HOME="${olf_home}" "${tool_bin}/olf" distribution verify
+          if [[ "${{ needs.prepare.outputs.dry_run }}" == "false" ]]; then
+            reference="$(cat "${GITHUB_WORKSPACE}/artifacts/superset.digest.txt")"
+            for file in release/component-catalog.yaml infra/helm/values/local/superset.yaml; do
+              grep -qF "${reference#*@}" "${olf_home}"/distributions/*/*/payload/"${file}"
+            done
+          fi
 
       - name: Upload core distribution
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

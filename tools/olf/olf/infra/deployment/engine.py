@@ -10,6 +10,7 @@ belongs in this module.
 from __future__ import annotations
 
 import os
+import platform
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -21,6 +22,7 @@ from olf.common.deployment.errors import DeploymentPreconditionError, Unsupporte
 from olf.common.deployment.inspection import DoctorReport, project_not_runnable_reason
 from olf.common.profile import Provider, QueryEngine
 from olf.common.provider_traits import PROVIDER_TRAITS, provider_traits
+from olf.common.release._readiness import pending_image_source
 from olf.common.tooling.toolkit import Toolkit
 
 if TYPE_CHECKING:
@@ -158,6 +160,8 @@ class DeploymentEngine:
 
     def deploy(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> None:
         self._require_vended_storage()
+        if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
+            self._require_current_superset_image()
         if phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
             self._require_runnable_project()
             if require_image := getattr(self.provider, "require_pullable_image", None):
@@ -243,6 +247,29 @@ class DeploymentEngine:
                 "spec.query.engine 'duckdb' needs spec.identity.issuer 'github': people sign in through Dex to query"
             )
         require_vended_storage_in_profile(topology)
+
+    def _require_current_superset_image(self) -> None:
+        """A source checkout with an unpublished images/superset must not run the older pinned image."""
+        context = self.provider.context
+        if context.paths.installed or not pending_image_source(context.paths.distribution_root, "superset"):
+            return
+        if not context.platform_features.analytics_enabled:
+            return
+        provider = self.provider
+        kind = is_local_provider(provider) and context.has_foundation
+        if kind:
+            arch = provider.tools.docker.server_arch(env=provider.env) or platform.machine()
+            if provider.config.images.builds_superset(arch):
+                return
+        remedy = (
+            "set BUILD_SUPERSET_IMAGE=true to build it from this checkout"
+            if kind
+            else "only a kind deploy can build it (BUILD_SUPERSET_IMAGE=true), so deploy a published release here"
+        )
+        raise DeploymentPreconditionError(
+            "images/superset has changes that no published image holds "
+            f"(components.image_sources_pending.superset in release/component-catalog.yaml); {remedy}."
+        )
 
     def _require_runnable_project(self) -> None:
         """Fail before a dynamic-artifact deploy mutates anything.

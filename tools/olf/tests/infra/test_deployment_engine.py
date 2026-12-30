@@ -3,11 +3,13 @@ from __future__ import annotations
 import shutil
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, UnsupportedProviderError
+from olf.common.deployment.local.config import ImageSettings
 from olf.common.profile import IdentitySpec, Provider, QueryEngine
 from olf.infra.deployment.engine import DeploymentEngine, DeploymentPhase, build_provider
 
@@ -236,3 +238,55 @@ def test_duckdb_on_a_store_with_sts_is_no_longer_refused(tmp_path: Path) -> None
     DeploymentEngine(provider).deploy()
 
     assert provider.calls != []
+
+
+def _pending_engine(
+    tmp_path: Path, *, environ: dict[str, str] | None = None, arch: str = "amd64", **context: object
+) -> tuple[DeploymentEngine, _FakeProvider]:
+    """An engine on a distribution whose catalog records an unpublished images/superset change."""
+    catalog = tmp_path / "release/component-catalog.yaml"
+    catalog.parent.mkdir(parents=True, exist_ok=True)
+    catalog.write_text(
+        "kind: ComponentCatalog\ndistribution:\n  version: 0.1.0\n"
+        "components:\n  image_sources_pending:\n    superset: sha256:" + "a" * 64 + "\n"
+    )
+    provider = _FakeProvider(tmp_path)
+    provider.context = DeploymentContext.local(repo_root=ROOT, distribution_root=tmp_path)
+    if context:
+        provider.context = replace(provider.context, **context)
+    provider.env = {}
+    provider.tools = SimpleNamespace(docker=SimpleNamespace(server_arch=lambda env: arch))
+    provider.config = SimpleNamespace(images=ImageSettings.from_environment(environ or {}))
+    return DeploymentEngine(provider), provider
+
+
+def test_deploy_refuses_to_run_the_old_superset_image_while_a_change_is_unpublished(tmp_path: Path) -> None:
+    engine, provider = _pending_engine(tmp_path)
+
+    with pytest.raises(DeploymentPreconditionError, match="set BUILD_SUPERSET_IMAGE=true"):
+        engine.deploy()
+
+    assert provider.calls == []
+
+
+@pytest.mark.parametrize(
+    ("environ", "arch"),
+    [({"BUILD_SUPERSET_IMAGE": "true"}, "amd64"), ({}, "arm64")],
+)
+def test_deploy_accepts_a_pending_change_when_superset_is_built(
+    tmp_path: Path, environ: dict[str, str], arch: str
+) -> None:
+    engine, provider = _pending_engine(tmp_path, environ=environ, arch=arch)
+
+    engine.deploy(DeploymentPhase.PLATFORM)
+
+    assert "platform_up" in provider.calls
+
+
+def test_deploy_from_an_installed_package_ignores_a_pending_change(tmp_path: Path) -> None:
+    engine, provider = _pending_engine(tmp_path)
+    provider.context = replace(provider.context, paths=replace(provider.context.paths, installed=True))
+
+    engine.deploy(DeploymentPhase.PLATFORM)
+
+    assert "platform_up" in provider.calls

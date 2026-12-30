@@ -108,7 +108,7 @@ def prepare_superset_image(config: LocalDeploymentConfig, tools: Toolkit, *, env
     deploy instead of the pin, or None. `:local` never changes, so a rebuilt image would leave the pod spec
     identical and Helm would not roll the pods; re-tagging by image ID makes a changed image a changed spec.
     """
-    if not config.features.analytics_enabled:
+    if not config.platform_features.analytics_enabled:
         return None
     if not config.images.builds_superset(tools.docker.server_arch(env=env) or platform.machine()):
         return None

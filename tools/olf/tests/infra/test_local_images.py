@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from olf.common import image_build
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
+from olf.common.profile import StageCapabilities, StageName
 from olf.common.tooling.process import CommandResult
 from olf.infra.deployment.local import images
 
@@ -231,6 +233,18 @@ def test_prepare_superset_image_uses_the_release_pin_on_amd64(tmp_path: Path) ->
     assert images.prepare_superset_image(config, tools, env={}) is None
 
     assert not any(c.argv[1] in ("build", "pull", "tag") for c in runner.calls)
+
+
+def test_prepare_superset_image_builds_for_analytics_on_a_stage_that_is_not_the_selected_one(tmp_path: Path) -> None:
+    """A slim DEV plus a full PROD runs Superset, so the opt-in must reach it."""
+    context = DeploymentContext.local(repo_root=tmp_path, profile=Profile.SLIM)
+    (dev,) = context.topology.stages
+    prod = replace(dev, name=StageName.PROD, capabilities=StageCapabilities(analytics=True, governance=False))
+    context = replace(context, topology=replace(context.topology, stages=(dev, prod)))
+    config = LocalDeploymentConfig.from_environment({"BUILD_SUPERSET_IMAGE": "true"}, context=context)
+    tools = _toolkit(_ScriptedRunner(image_exists=True, cluster_exists=True))
+
+    assert images.prepare_superset_image(config, tools, env={}) == "local-0123456789ab"
 
 
 def test_prepare_superset_image_builds_and_loads_when_a_maintainer_opts_in(tmp_path: Path) -> None:
