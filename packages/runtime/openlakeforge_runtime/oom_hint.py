@@ -8,13 +8,13 @@ it: Dagster's run monitoring does, and the readers of that message (olf, the pla
 from __future__ import annotations
 
 import logging
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from typing import Any
 
 from dagster import DagsterEvent, ExecutorDefinition, Failure, get_dagster_logger
 from dagster._core.executor.step_delegating import CheckStepHealthResult, StepHandler, StepHandlerContext
-from floe_dagster.kubernetes_runner import sized_for
-from floe_dagster.runner import Runner, RunResult
+from floe_dagster.k8s_job_spec import sized_for
+from floe_dagster.runner import Runner, RunRequest, RunResult
 from openlakeforge_core.job_profiles import OOM_KILLED, out_of_memory_hint
 
 _log = logging.getLogger(__name__)
@@ -27,21 +27,21 @@ class OomHintRunner(Runner):
         self._runner = runner
         self._stage = stage
 
-    def run_floe_entity(self, *args: Any, **kwargs: Any) -> RunResult:
-        return self._runner.run_floe_entity(*args, **kwargs)
+    def run_floe_entity(self, request: RunRequest, log: Callable[[str], None] | None = None) -> RunResult:
+        return self._runner.run_floe_entity(request, log)
 
-    def run_floe_entities(self, *args: Any, **kwargs: Any) -> RunResult:
-        return self._runner.run_floe_entities(*args, **kwargs)
+    def run_floe_entities(self, request: RunRequest) -> RunResult:
+        return self._runner.run_floe_entities(request)
 
-    def stream_floe_entities(self, *args: Any, **kwargs: Any) -> Generator[dict[str, Any], None, RunResult]:
-        result = yield from self._runner.stream_floe_entities(*args, **kwargs)
+    def stream_floe_entities(self, request: RunRequest) -> Generator[dict[str, Any], None, RunResult]:
+        result = yield from self._runner.stream_floe_entities(request)
         if OOM_KILLED not in (result.failure_reason or ""):
             return result
         # Raised here, dagster-floe no longer logs the Job's output, which says how far it got.
         if result.stdout.strip():
             get_dagster_logger().info(result.stdout)
-        job = kwargs.get("dagster_job_name") or ""
-        resources = sized_for(kwargs["runner_definition"], job, kwargs.get("domain")).resources or {}
+        job = request.dagster_job_name or ""
+        resources = sized_for(request.runner_definition, job, request.domain).resources or {}
         limit = resources.get("memory_limit_mb")
         hint = out_of_memory_hint(job, "floe", stage=self._stage, limit=f"{limit}Mi" if limit else None)
         raise Failure(description=hint, metadata={"failure_reason": result.failure_reason or ""})

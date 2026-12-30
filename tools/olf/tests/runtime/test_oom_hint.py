@@ -6,7 +6,7 @@ from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from itertools import count
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -18,7 +18,7 @@ from dagster import DagsterInstance, Failure, execute_job, job, op, reconstructa
 from dagster._core.executor.step_delegating import step_delegating_executor
 from dagster_k8s import k8s_job_executor
 from floe_dagster.manifest import ManifestRunnerDefinition
-from floe_dagster.runner import Runner, RunResult, drain
+from floe_dagster.runner import Runner, RunRequest, RunResult, drain
 from kubernetes import client as k8s
 from openlakeforge_runtime.oom_hint import OomHintRunner, with_oom_hint
 
@@ -46,7 +46,7 @@ class _Floe(Runner):
     def __init__(self, result: RunResult) -> None:
         self.result = result
 
-    def stream_floe_entities(self, *args: Any, **kwargs: Any) -> Generator[dict[str, Any], None, RunResult]:
+    def stream_floe_entities(self, request: RunRequest) -> Generator[dict[str, Any], None, RunResult]:
         yield {"event": "entity_finished"}
         return self.result
 
@@ -59,9 +59,16 @@ def _stream(reason: str | None, exit_code: int, job: str = JOB) -> Generator[dic
         resources={"memory_limit_mb": 6144},
         job_resources={JOB: {"memory_limit_mb": 24576}},
     )
-    return OomHintRunner(_Floe(result), "prod").stream_floe_entities(
-        runner_definition=definition, dagster_job_name=job, domain="sales"
+    request = RunRequest(
+        config_uri="floe.yml",
+        run_id=None,
+        entities=["orders"],
+        execution=cast(Any, None),  # the hint does not read it
+        runner_definition=definition,
+        domain="sales",
+        dagster_job_name=job,
     )
+    return OomHintRunner(_Floe(result), "prod").stream_floe_entities(request)
 
 
 def test_an_oomkilled_floe_job_names_the_setting_and_the_limit_it_ran_with() -> None:

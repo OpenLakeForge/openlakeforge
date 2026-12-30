@@ -21,7 +21,7 @@ pytest.importorskip("dagster")
 pytest.importorskip("floe_dagster")
 
 from dagster import AssetKey, asset, materialize
-from floe_dagster.runner import Runner, RunResult
+from floe_dagster.runner import Runner, RunRequest, RunResult
 from openlakeforge_core.quality import PipelineOutcome, QualityOutcome
 from openlakeforge_runtime import product_dagster
 from openlakeforge_runtime.floe_profile import write_profile
@@ -67,11 +67,9 @@ class _FixtureRunner(Runner):
         self._directory = directory
         self.entities: list[str] = []
 
-    # dagster-floe 0.6.1 reaches this through `Runner.stream_floe_entities`, which passes its arguments by position.
-    def run_floe_entities(
-        self, config_uri: str, run_id: str | None, domain: str, entities: list[str], *_: Any, **__: Any
-    ) -> RunResult:
-        self.entities = entities
+    # dagster-floe reaches this through `Runner.stream_floe_entities`.
+    def run_floe_entities(self, request: RunRequest) -> RunResult:
+        self.entities = request.entities
         outcome = self._outcome
         report = self._directory / "orders.json"
         report.write_text(json.dumps(outcome.report))
@@ -79,7 +77,7 @@ class _FixtureRunner(Runner):
         summary.write_text(json.dumps({"entities": [{"name": ENTITY, "status": outcome.entity_status}]}))
         event = {
             "event": "run_finished",
-            "run_id": run_id or "floe-1",
+            "run_id": request.run_id or "floe-1",
             "status": outcome.run_status,
             "exit_code": outcome.exit_code,
             "summary_uri": str(summary),

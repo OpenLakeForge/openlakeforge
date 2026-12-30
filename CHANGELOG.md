@@ -28,6 +28,10 @@ for how a release is cut and verified.
 - **Breaking:** `spec.maintenance.silver` and `spec.maintenance.gold` move from the Deployment Profile to
   `lakehouse_code/maintenance.yml`, next to the schedule. The fields, defaults and smallest values stay the same, and
   olf refuses a profile that still has them. `spec.maintenance.engine` stays in the profile.
+- The project-code image carries [Floe](https://github.com/OpenLakeForge/floe) 1.9.0 and dagster-floe 0.16.0. A
+  Silver source `path` without a glob now loads only that folder: `shop/orders` also loaded the files of
+  `shop/orders_items/`. To read several folders, use a glob such as `shop/orders*/**`. Rows already loaded from the
+  other folder stay in the table until a full refresh.
 - The project-code image carries [Bergman](https://github.com/hupe1980/bergman) 0.8.0. A compaction now records
   which files it replaced, so a Spark or Flink `DELETE`, `UPDATE` or `MERGE` that runs at the same time notices them
   instead of leaving rows it should have deleted. A replaced data file is now deleted as soon as no remaining snapshot
