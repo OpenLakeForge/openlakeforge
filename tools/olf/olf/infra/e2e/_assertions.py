@@ -315,8 +315,7 @@ def check_openmetadata_stale_tag_removal(cfg: E2EConfig) -> None:
                     _add_domain_tags(by, name, tag)
                 redeploy_writes(cfg_environ(cfg), client, project=_project(cfg))
                 held = [
-                    {tag["tagFQN"]: tag.get("appliedBy", "") for tag in _domain_tags(client, name)[1]}
-                    for name in pair
+                    {tag["tagFQN"]: tag.get("appliedBy", "") for tag in _domain_tags(client, name)[1]} for name in pair
                 ]
             finally:
                 for name, tag in added:
