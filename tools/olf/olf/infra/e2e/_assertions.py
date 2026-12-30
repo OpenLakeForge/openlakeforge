@@ -27,7 +27,12 @@ from olf.infra import access, k8s, superset, trino
 from olf.infra.contracts import CONTRACT_STAGE_ENV
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
 from olf.infra.e2e._trino import product_gold_tables, stage_catalog_name
-from olf.infra.openmetadata._auth import admin_password, automation_token
+from olf.infra.openmetadata._auth import (
+    INGESTION_BOT_JWT_KEY,
+    INGESTION_BOT_SECRET,
+    admin_password,
+    automation_token,
+)
 from olf.infra.openmetadata._ingestion import JOB_NAME, run_trino_ingestion
 
 
@@ -242,35 +247,43 @@ def stale_tag_problems(first: Mapping[str, str], second: Mapping[str, str]) -> l
     if "Tier.Tier4" in first:
         problems.append("the Tier.Tier4 the automation bot added, which Git does not declare, is still there")
     for held, tag in ((first, "PII.NonSensitive"), (second, "Tier.Tier5")):
-        if held.get(tag) != "admin":
-            problems.append(f"the {tag} admin added has appliedBy {held.get(tag)!r}; it must stay, recorded as admin")
+        if held.get(tag) != "ingestion-bot":
+            problems.append(
+                f"the {tag} ingestion-bot added has appliedBy {held.get(tag)!r}; it must stay, recorded as ingestion-bot"
+            )
     return problems
 
 
 def check_openmetadata_stale_tag_removal(cfg: E2EConfig) -> None:
-    """A redeploy removes a tag the bot added and Git does not declare, and keeps the ones `admin` added.
+    """A redeploy removes a tag the automation bot added and Git does not declare, and keeps another account's.
 
-    The removal rests on `appliedBy`: `admin`'s tag on the first domain must still be recorded as `admin`'s after
-    the bot patched another tag of that domain, or a person's tag could pass for the deploy's.
+    `ingestion-bot` plays the person: it exists with sign-in on and off, and for the rule it is only an identity
+    other than the deploy's. The removal rests on `appliedBy`: its tag on the first domain must still be recorded as
+    its own after the automation bot patched another tag of that domain, or a person's tag could pass for the
+    deploy's. Git declares no Tier on a domain, so neither Tier used here can be a declared one.
     """
     from olf.infra.openmetadata._drift import redeploy_writes
 
     domains = [domain.name for domain in cfg.inventory.domains][:2]
     with openmetadata_client(cfg) as (client, token):
-        auth = client.request("GET", "/api/v1/system/config/auth")
-        if not token or auth.get("provider") != "basic" or len(domains) < 2:
-            log.info("Skipping the stale-tag check: it needs the bot, a basic `admin` login and two domains.")
+        if not token or len(domains) < 2:
+            reason = "there is no automation bot" if not token else "the project declares fewer than two domains"
+            log.warn(f"Skipping the stale-tag removal check: {reason}.")
             return
-        log.step("Redeploying the metadata over tags the bot and `admin` added, expecting only the bot's to go...")
-        admin = OpenMetadataClient(client.base_url, session=client.session)
+        log.step("Redeploying over tags of the automation bot and ingestion-bot, expecting only the former's to go...")
         first, second = domains
         try:
-            _openmetadata_e2e_login(
-                admin, admin_password(cfg.platform_namespace, kube_context=cfg.kube_context, environ=cfg.environ)
+            other_token = k8s.secret_value(
+                INGESTION_BOT_SECRET,
+                INGESTION_BOT_JWT_KEY,
+                cfg.platform_namespace,
+                kube_context=cfg.kube_context,
+                environ=cfg.environ,
             )
+            other = OpenMetadataClient(client.base_url, token=other_token, session=client.session)
             try:
-                _add_domain_tags(admin, first, "PII.NonSensitive")
-                _add_domain_tags(admin, second, "Tier.Tier5")
+                _add_domain_tags(other, first, "PII.NonSensitive")
+                _add_domain_tags(other, second, "Tier.Tier5")
                 _add_domain_tags(client, first, "Tier.Tier4")
                 redeploy_writes(cfg_environ(cfg), client, project=_project(cfg))
                 held = [
@@ -280,7 +293,7 @@ def check_openmetadata_stale_tag_removal(cfg: E2EConfig) -> None:
             finally:
                 _remove_domain_tags(client, first, "PII.NonSensitive", "Tier.Tier4")
                 _remove_domain_tags(client, second, "Tier.Tier5")
-        except OpenMetadataError as exc:
+        except (OpenMetadataError, k8s.KubectlError) as exc:
             raise E2EError(str(exc)) from exc
     if problems := stale_tag_problems(*held):
         raise E2EError("A redeploy did not remove exactly its own stale tags:\n" + "\n".join(problems))

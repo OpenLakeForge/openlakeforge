@@ -47,9 +47,9 @@ def test_with_the_automation_token_the_client_does_not_log_in(monkeypatch: pytes
 
 
 def test_the_stale_tag_check_fails_when_a_patch_re_stamps_another_persons_tag() -> None:
-    kept = {"Tier.Tier5": "admin"}
+    kept = {"Tier.Tier5": "ingestion-bot"}
 
-    assert _assertions.stale_tag_problems({"PII.NonSensitive": "admin"}, kept) == []
+    assert _assertions.stale_tag_problems({"PII.NonSensitive": "ingestion-bot"}, kept) == []
     assert _assertions.stale_tag_problems({"PII.NonSensitive": "olf-automation"}, kept)
-    assert _assertions.stale_tag_problems({"PII.NonSensitive": "admin", "Tier.Tier4": "olf-automation"}, kept)
-    assert _assertions.stale_tag_problems({"PII.NonSensitive": "admin"}, {})
+    assert _assertions.stale_tag_problems({"PII.NonSensitive": "ingestion-bot", "Tier.Tier4": "olf-automation"}, kept)
+    assert _assertions.stale_tag_problems({"PII.NonSensitive": "ingestion-bot"}, {})
