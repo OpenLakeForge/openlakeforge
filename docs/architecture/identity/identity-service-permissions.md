@@ -384,8 +384,8 @@ Maintainer decisions for v0.5-alpha.
 1. **SQL Lab is Admin-only.** `sql_lab` is not added to `data-engineer`;
    `release/identity-roles.yaml` and ADR 0014 stay unchanged. Revisit through
    the matrix in a later milestone.
-2. **`olf` assigns OpenMetadata roles.** the role sync, run by
-   deploy and e2e. With roles in GitHub (ADR 0018) there is no `olf` command at
+2. **`olf` assigns OpenMetadata roles.** The role sync does it, a CronJob that
+   the deploy installs. With roles in GitHub (ADR 0018) there is no `olf` command at
    the moment of a change, so a scheduled in-cluster run is needed to bound how
    long a changed role is stale (OM-7); its interval and the GitHub credential
    it reads teams with are open, decided with the Dex adapter. An OpenMetadata
@@ -396,8 +396,9 @@ Maintainer decisions for v0.5-alpha.
    offboarding must reassign owned assets; the procedure belongs to the #177
    "owned objects" deliverable.
 5. **The bootstrap patches `Organization` and `OrganizationPolicy`.**
-   Acceptable for local qualification. The bootstrap and e2e (OM-12) assert
-   the patch is still in place, so an upgrade that re-seeds them fails loudly.
+   Acceptable for local qualification. With sign-in on, every bootstrap applies it again,
+   so the next deploy repairs an upgrade that re-seeds them. No check reports
+   it (OM-12).
 6. **First-boot automation credential: option (a).** Install with
    `provider: basic`, let the bootstrap create the automation bot and its Secret,
    then flip the release to `custom-oidc`. **Superseded by #25 slice b:** the
