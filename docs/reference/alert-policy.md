@@ -106,7 +106,8 @@ quote a route or receiver with such a name. The parser says so when it meets one
 ### Durations
 
 A positive integer followed by `m`, `h` or `d`, matching `^[1-9][0-9]*[mhd]$`:
-`30m`, `26h`, `2d`. `0`, `1.5h`, `90s` and `1w` are rejected.
+`30m`, `26h`, `2d`. `0`, `1.5h`, `90s` and `1w` are rejected, and so is anything
+longer than 36500 days.
 
 ## Precedence
 

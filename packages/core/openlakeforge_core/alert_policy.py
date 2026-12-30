@@ -20,6 +20,7 @@ from typing import Any
 import yaml
 
 from .descriptors import LakehouseDescriptorError
+from .sla import MAX_DURATION
 
 ALERT_POLICY_API_VERSION = "openlakeforge.io/v1beta1"
 ALERT_POLICY_KIND = "AlertPolicy"
@@ -37,13 +38,19 @@ DEFAULT_GRACE = timedelta(minutes=15)
 
 
 def parse_duration(value: object, *, where: str) -> timedelta:
-    """``30m``, ``26h`` or ``2d``: a positive integer and one unit."""
+    """``30m``, ``26h`` or ``2d``: a positive integer and one unit, at most MAX_DURATION."""
     match = _DURATION.fullmatch(value) if isinstance(value, str) else None
     if match is None:
         raise LakehouseDescriptorError(
             f"{where} must be a positive integer with m, h or d (30m, 26h, 2d), got {value!r}"
         )
-    return int(match[1]) * _UNIT[match[2]]
+    try:
+        length = int(match[1]) * _UNIT[match[2]]
+    except (OverflowError, ValueError):  # too large for a timedelta, or too many digits for an int
+        length = None
+    if length is None or length > MAX_DURATION:
+        raise LakehouseDescriptorError(f"{where} must be at most {MAX_DURATION.days} days, got {value!r}")
+    return length
 
 
 @dataclass(frozen=True)
@@ -79,7 +86,7 @@ class ScheduleMismatch:
 
 @dataclass(frozen=True)
 class Sla:
-    """A product's declared `sla` was observed breached (`sla_compliance.py`); `unknown` never opens an incident."""
+    """A product's declared `sla` was observed breached (`sla_compliance.py`), or stayed unjudgeable (a warning)."""
 
     severity: str = "critical"
 

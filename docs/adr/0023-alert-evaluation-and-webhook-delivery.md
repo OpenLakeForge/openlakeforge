@@ -40,13 +40,18 @@ its descriptor). Each is one incident per scope that notifies on open and on
 resolve (D3). `quality` reads the run's quality manifest through the same reader
 as the health routes; a run with no manifest opens nothing. `stale_output` is
 suppressed while `missed_run` or `run_failed` is open for the same job. Never an alert: a canceled run, a single `unknown` signal (it neither
-opens nor resolves), a `disabled` or absent schedule for `missed_run` and
+opens nor resolves; the exception is below), a `disabled` or absent schedule for `missed_run` and
 cadence-derived `stale_output`, resource or rejection-rate thresholds, and
 product `service` signals. What
 opens and resolves each condition, the platform ones of D10 and D11 included:
 [incidents and state](../guides/operations/alerts.md#when-each-condition-opens-and-resolves).
 Enforced by: `packages/core/openlakeforge_core/alerts.py`,
 `packages/core/openlakeforge_core/health.py`.
+
+An SLA that reads `unknown` with cause `evidence_unavailable` or
+`no_quality_evidence` for 12 consecutive evaluations opens the product's
+`sla_breach` at `warning`. It shares the breach's incident, so a later breach
+escalates it and a compliant reading resolves it.
 
 **D3. An incident notifies once when it opens, once when it resolves and once
 when its severity rises; its state lives in the ops bucket under `alerts/`,
@@ -264,3 +269,5 @@ Enforced by: `packages/core/openlakeforge_core/alerts.py`,
 - 2026-12-27 (#2157): D3: on Scaleway a bucket lifecycle rule expires the alert
   history.
 - 2026-12-28 (#2158): D3: OVHcloud's bucket Job sets the same rule.
+- 2026-12-30 (#1503): D2: an SLA that stays unjudgeable opens `sla_breach` at
+  `warning`.

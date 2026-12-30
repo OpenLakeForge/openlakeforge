@@ -441,7 +441,8 @@ A duration is a positive integer with `m`, `h` or `d`: `30m`, `26h`, `2d`.
 - **`schedule_mismatch`** applies to PROD, the only stage with schedules.
 - **`sla`** opens an `sla_breach` incident when a product's declared `sla` is observed breached; see
   [Product SLA compliance](../../reference/health-signals.md#product-sla-compliance). A product that declares no
-  `sla` has nothing to breach. An `unknown` observation (no run yet, an unreadable Dagster) opens nothing.
+  `sla` has nothing to breach. An SLA that stays unjudgeable opens the same incident at `warning`; see
+  [sla_breach](#sla_breach).
 
 ## Platform alerts
 
@@ -520,7 +521,7 @@ or resolve, and delivers what that produced. The rules below are
 | `stale_output` | Cadence: no success since the previous due time plus grace. Thresholds: the last success is older than `warn_after` (`warning`) or `critical_after` (`critical`). Not while `missed_run` or `run_failed` is open for the job. | `critical` | A success at or after the due time, or younger than `warn_after`. A schedule switched on after its due time is not a recovery. |
 | `quality` | The latest outcome is `warn` or a non-blocking `error` (`warning`), or a blocking `error` (`critical`). | `warning` or `critical` | A later run's outcome is `passed`. |
 | `schedule_mismatch` | A PROD schedule the cadence declares running is stopped. | `warning` | The schedule or the declaration changes; without a notification. |
-| `sla_breach` | A product's declared `sla` reads `breached`: its age is past `maximumAge`, a due run or `readyBy` was missed, its quality is below `minimumQualityScore`, or a product it reads is breached. | `critical` | The product reads `compliant`. Held while it reads `unknown`; closed without a notification when its schedule is stopped on purpose. |
+| `sla_breach` | A product's declared `sla` reads `breached`: its age is past `maximumAge`, a due run or `readyBy` was missed, its quality is below `minimumQualityScore`, or a product it reads is breached. At `warning`, the SLA could not be judged for 12 consecutive evaluations. | `critical`, or `warning` when unjudged | The product reads `compliant`. Held while it reads `unknown`; closed without a notification when its schedule is stopped on purpose. |
 | `stage_unreadable` | Dagster for the stage could not be read in 3 consecutive evaluations. | `critical` | The first evaluation that reads it. |
 | `policy_unreadable` | The stage's alert policy cannot be used. | `warning` | The first evaluation that reads it cleanly. |
 | `service_degraded` | A platform service signal is degraded; one incident per stage and component. | The signal's state for a workload, `critical` otherwise | The component reads `healthy`. |
@@ -752,15 +753,28 @@ stopped in Dagster.
 
 ### sla_breach
 
-Critical, declared as `sla`. The product's declared `sla` was observed breached. The notification names why, as
+Critical, declared as `sla`. The product's declared `sla` was observed breached, or could not be judged for an
+hour (below). For a breach the notification names why, as
 the cause of the
 [observed compliance](../../reference/health-signals.md#product-sla-compliance): `max_age_exceeded`, `run_missed`,
 `ready_by_missed`, `quality_below_minimum`, or `upstream:<product>` when a product it reads is the reason, even if the
 product's own run succeeded. The condition judges the same evidence as `GET /api/v1/stages/<stage>/sla`.
 
-An `unknown` observation opens nothing and resolves nothing: a stage that was never run, or whose Dagster cannot be
-read, is not a breach, and an open incident stays open until the product reads `compliant`. A stopped schedule
-suspends the deadline (`not_applicable`) and closes an open incident without a notification.
+An `unknown` observation is not a breach and resolves nothing: an open incident stays open, with its severity and
+reason, until the product reads `compliant`. After 12 consecutive evaluations (one hour) that read `unknown` for one of
+these causes, the incident opens at `warning`, whatever severity the rule sets:
+
+| Summary | Look at |
+| --- | --- |
+| `the sla cannot be judged: evidence_unavailable` | The run history or the availability schedule of the product cannot be evaluated. |
+| `the sla cannot be judged: no_quality_evidence` | No complete quality manifest gives a score for the latest successful run. |
+
+A later breach raises it to the rule's severity (`escalated`), and a `compliant` reading resolves it. A rule with
+`severity: warning` sends nothing more for the breach; only the incident's reason changes. The other `unknown` causes
+open nothing: `no_successful_run` and `schedule_unobserved` are normal on a new stage, and for `upstream:<product>` the
+upstream product reports itself. A stage whose Dagster cannot be read sends no SLA observation and reports
+[stage_unreadable](#stage_unreadable). A stopped schedule suspends the deadline (`not_applicable`) and closes an open
+incident without a notification.
 
 - **In the Portal:** the product's SLA state is on its context; the incident is in **Monitoring**.
 - **On the command line:** the stage's `GET /api/v1/stages/<stage>/sla`, and `olf infra openmetadata drift` if the

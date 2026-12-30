@@ -13,6 +13,7 @@ from openlakeforge_core import (
     DAGSTER_PIPELINES,
     DAGSTER_READ_API,
     PLATFORM_HEALTH,
+    SLA_UNJUDGED_THRESHOLD,
     UNREADABLE_THRESHOLD,
     AlertEvent,
     AlertKind,
@@ -37,6 +38,7 @@ from openlakeforge_core import (
     service_signal,
     sla_signal,
 )
+from openlakeforge_core import state_from_json, state_to_json
 from openlakeforge_core.alerts import runbook_link
 
 from olf.common.commands.checks import _docs
@@ -610,6 +612,72 @@ def test_an_unknown_sla_opens_nothing_and_resolves_nothing() -> None:
 
     assert notifications == []
     assert [incident.kind for incident in held.firing()] == [AlertKind.SLA_BREACH]
+
+
+def _unjudged(state: AlertState, cause: str, times: int, **kwargs: Any) -> tuple[AlertState, list[Any]]:
+    told: list[Any] = []
+    for index in range(times):
+        state, notifications = _run(state, [_sla(HealthState.UNKNOWN, cause)], 5 * (index + 1), **kwargs)
+        told += notifications
+    return state, told
+
+
+@pytest.mark.parametrize("cause", ["evidence_unavailable", "no_quality_evidence"])
+def test_an_sla_that_stays_unjudged_opens_one_warning_that_does_not_read_as_a_breach(cause: str) -> None:
+    state, told = _unjudged(AlertState(), cause, SLA_UNJUDGED_THRESHOLD - 1)
+    assert told == [] and state.firing() == ()
+
+    # The count is read back from the stored document, as the next evaluator run reads it.
+    state, told = _unjudged(state_from_json(state_to_json(state)), cause, 3)
+
+    assert [(n.event, n.severity, n.reason) for n in told] == [
+        (AlertEvent.OPENED, AlertSeverity.WARNING, f"the sla cannot be judged: {cause}")
+    ]
+    assert "breached" not in told[0].reason
+
+
+@pytest.mark.parametrize("cause", ["no_successful_run", "schedule_unobserved", "upstream:sales_core"])
+def test_an_unknown_sla_that_points_to_no_fault_never_opens(cause: str) -> None:
+    assert _unjudged(AlertState(), cause, SLA_UNJUDGED_THRESHOLD + 1) == (AlertState(), [])
+
+
+def test_an_interrupted_unjudged_sla_starts_counting_again() -> None:
+    state, _ = _unjudged(AlertState(), "no_quality_evidence", SLA_UNJUDGED_THRESHOLD - 1)
+    state, _ = _unjudged(state, "no_successful_run", 1)
+
+    assert _unjudged(state, "no_quality_evidence", 1)[1] == []
+
+
+@pytest.mark.parametrize("severity", ["critical", "warning"])
+def test_a_breach_takes_over_an_unjudged_warning_and_recovery_resolves_it(severity: str) -> None:
+    from _alerts_support import policy_for
+
+    policy = policy_for({"match": {"domain": "*", "product": "*"}, "when": {"sla": {"severity": severity}}})
+    state, _ = _unjudged(AlertState(), "no_quality_evidence", SLA_UNJUDGED_THRESHOLD, policy=policy)
+
+    state, told = _run(state, [_sla(HealthState.CRITICAL, "max_age_exceeded")], 100, policy=policy)
+
+    (incident,) = state.firing()
+    assert (incident.severity.value, incident.reason) == (severity, "the sla was breached: max_age_exceeded")
+    assert [n.event for n in told] == ([AlertEvent.ESCALATED] if severity == "critical" else [])
+    state, told = _run(state, [_sla(HealthState.HEALTHY, "within_bounds")], 105, policy=policy)
+    assert [n.event for n in told] == [AlertEvent.RESOLVED] and state.firing() == ()
+
+
+def test_an_open_breach_keeps_its_severity_and_reason_while_unjudged() -> None:
+    state, _ = _run(AlertState(), [_sla(HealthState.CRITICAL, "run_missed")], 0)
+
+    held, told = _unjudged(state, "evidence_unavailable", SLA_UNJUDGED_THRESHOLD + 1)
+
+    assert told == [] and held.incidents == state.incidents
+
+
+def test_a_policy_without_sla_opens_no_unjudged_warning() -> None:
+    from _alerts_support import policy_for
+
+    off = policy_for({"match": {"domain": "*", "product": "*"}, "when": {"run_failed": {}, "sla": False}})
+
+    assert _unjudged(AlertState(), "evidence_unavailable", SLA_UNJUDGED_THRESHOLD, policy=off) == (AlertState(), [])
 
 
 def test_a_compliant_sla_resolves_the_incident_and_says_so() -> None:
