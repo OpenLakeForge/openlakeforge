@@ -166,6 +166,7 @@ class CloudProvider:
     def platform_down(self, confirm_empty: Callable[[str], bool] | None = None) -> None:
         require_no_legacy_tfvars(self.config.terraform.legacy_tfvars)
         from olf.common.deployment.errors import DeploymentPreconditionError
+        from olf.common.tooling.kubectl import KubeContextUnreachableError
         from olf.infra.deployment.cloud import foundation, teardown
 
         # An earlier destroy that stopped partway left no outputs for `foundation_facts` to read.
@@ -180,9 +181,19 @@ class CloudProvider:
                     "to remove them. If the platform buckets may still exist, check them first."
                 )
 
-        teardown.platform_down(
-            self.config, self.tools, self.backend, self.foundation_facts, env=self.env, confirm_empty=confirm_empty
-        )
+        try:
+            facts = self.foundation_facts
+        except DeploymentPreconditionError as exc:
+            if not isinstance(exc.__cause__, KubeContextUnreachableError):
+                raise
+            facts = self.backend.resolve_foundation_facts(
+                self.tools, foundation_terraform_dir=self.config.paths.foundation_terraform_dir, env=self._base_env
+            )
+            raise teardown.unreachable_api_error(
+                self.config, self.tools, self.backend, facts, reason=str(exc.__cause__), env=self._base_env
+            ) from exc
+
+        teardown.platform_down(self.config, self.tools, self.backend, facts, env=self.env, confirm_empty=confirm_empty)
 
     def artifacts_deploy(self) -> None:
         from olf.common import log

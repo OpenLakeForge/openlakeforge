@@ -14,16 +14,18 @@ from typing import Any
 
 from olf.common import log
 from olf.common.deployment.context import LOG_COLLECTOR_NAMESPACE
-from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.deployment.errors import DeploymentError, DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.address import release_public_address
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import init_terraform
-from olf.infra.deployment.state_repair import repair_null_identities
+from olf.infra.deployment.state_repair import read_platform_state, repair_null_identities, resource_address
 
 # The providers on the s3-cloud root, whose bucket destroy checks or needs empty.
 _S3_CLOUD_SCOPES = ("scaleway", "ovhcloud")
+# An allow list: any other resource in the state goes with the cluster or exists only in Terraform.
+_CLOUD_RESOURCE_PREFIXES = ("aws_", "azurerm_", "scaleway_", "ovh_")
 
 
 def _stop_bucket_writers(
@@ -78,6 +80,77 @@ def _confirm_emptying(counts: Mapping[str, int], confirm_empty: Callable[[str], 
         raise DeploymentPreconditionError("destroy cancelled; nothing was changed")
     log.step(f"Emptying {len(held)} buckets before destroy: {names}")
     return True
+
+
+def _recorded_cloud_resources(
+    config: CloudDeploymentConfig, tools: Toolkit, *, env: Mapping[str, str]
+) -> list[str] | None:
+    """`<type> <name or id>` of each cloud resource in the platform state; None when the state cannot be read.
+
+    The state holds secrets: nothing else of a resource leaves this function.
+    """
+    try:
+        text = read_platform_state(config.paths, tools, env=env)
+        if not text:
+            return None
+        found = []
+        for resource in json.loads(text).get("resources", []):
+            kind = resource.get("type", "")
+            if resource.get("mode") != "managed" or not kind.startswith(_CLOUD_RESOURCE_PREFIXES):
+                continue
+            for instance in resource.get("instances", []):
+                attributes = instance.get("attributes") or {}
+                label = attributes.get("name") or attributes.get("id")
+                # The id of an API key is its access key.
+                if not label or "api_key" in kind or "access_key" in kind:
+                    label = f"at {resource_address(resource, instance)}"
+                found.append(f"{kind} {label}")
+    except (DeploymentError, OSError, ValueError):
+        # The error is dropped on purpose: a failed `state pull` can carry part of the state.
+        return None
+    return found
+
+
+def unreachable_api_error(
+    config: CloudDeploymentConfig,
+    tools: Toolkit,
+    backend: CloudBackend,
+    facts: FoundationFacts,
+    *,
+    reason: str,
+    env: Mapping[str, str],
+) -> DeploymentPreconditionError:
+    """Why a platform destroy cannot go on without the Kubernetes API, and what the operator can do instead."""
+    scope = backend.scope
+    cloud = (
+        "although the cloud still has the cluster"
+        if backend.cluster_reachable(tools, facts, env=env)
+        else "and the cloud did not confirm that the cluster exists"
+    )
+    lines = [
+        f"the Kubernetes API of the {scope} cluster does not answer, {cloud}. The platform cannot be destroyed "
+        "without it, and nothing was changed.",
+        reason,
+        "If this is your own access (credentials, or an address the API does not allow), fix that and run the "
+        "destroy again.",
+        "If the API stays down, stop the nodes from billing:",
+        f"  olf infra destroy --provider {scope} --phase foundation --force",
+        "If that stops on a network that is still in use, remove the resources in it and run it again.",
+    ]
+    resources = _recorded_cloud_resources(config, tools, env=env)
+    if resources is None:
+        lines.append(
+            "The platform's Terraform state could not be read, so what stays behind is not listed here: check the "
+            "cloud account."
+        )
+    elif resources:
+        lines.append("This leaves the platform's cloud resources behind. Remove them by hand:")
+        lines.extend(f"  {resource}" for resource in resources)
+    else:
+        lines.append("The platform's Terraform state records no cloud resources.")
+    if scope == "ovhcloud":
+        lines.append("The buckets and users that a Job made are not in that state: check the project for them.")
+    return DeploymentPreconditionError("\n".join(lines))
 
 
 def platform_down(

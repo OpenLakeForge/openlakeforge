@@ -105,6 +105,22 @@ olf infra deploy --provider local --phase platform
 olf infra deploy --provider local --phase artifacts
 ```
 
+On Scaleway, OVHcloud, AWS or Azure, `olf infra destroy` stops and says that
+the Kubernetes API does not answer: the platform cannot be destroyed without
+it. If the cause is your own access (credentials, or an address the API does
+not allow), fix it and run the destroy again. If the API stays down, this
+destroys the cluster, so that its nodes stop billing:
+
+```bash
+olf infra destroy --provider scaleway --phase foundation --force
+```
+
+Use your own provider's name. If that command stops on a network that is still
+in use, remove the resources in it and run it again. The platform's cloud
+resources stay, and you remove them by hand: the message lists those that the
+platform's Terraform state records. On OVHcloud, also remove the buckets and
+users that olf made outside Terraform.
+
 ## A pod does not start
 
 Find it in `olf infra status`, then read why. Use the namespace it is listed under:
