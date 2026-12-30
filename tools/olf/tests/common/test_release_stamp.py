@@ -39,7 +39,7 @@ def test_stamping_pins_the_built_image_and_leaves_nothing_pending(tmp_path: Path
     catalog = load_catalog(root / CATALOG)
     image = yaml.safe_load((root / VALUES).read_text())["image"]
     assert catalog["components"]["images"]["superset"] == REFERENCE
-    assert f'{image["repository"]}:{image["tag"]}' == REFERENCE
+    assert f"{image['repository']}:{image['tag']}" == REFERENCE
     assert "image_sources_pending" not in catalog["components"]
     # The fingerprint now describes the source in this tree, so the gate accepts it with nothing pending.
     result = _readiness._check_image_source_pins(root, catalog)

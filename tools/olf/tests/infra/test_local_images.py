@@ -239,7 +239,8 @@ def test_prepare_superset_image_builds_for_analytics_on_a_stage_that_is_not_the_
     """A slim DEV plus a full PROD runs Superset, so the opt-in must reach it."""
     context = DeploymentContext.local(repo_root=tmp_path, profile=Profile.SLIM)
     dev = context.topology.stage(StageName.DEV)
-    prod = replace(dev, name=StageName.PROD, enabled=True, capabilities=StageCapabilities(analytics=True, governance=False))
+    full = StageCapabilities(analytics=True, governance=False)
+    prod = replace(dev, name=StageName.PROD, enabled=True, capabilities=full)
     context = replace(context, topology=replace(context.topology, stages=(dev, prod)))
     config = LocalDeploymentConfig.from_environment({"BUILD_SUPERSET_IMAGE": "true"}, context=context)
     tools = _toolkit(_ScriptedRunner(image_exists=True, cluster_exists=True))

@@ -256,8 +256,9 @@ class DeploymentEngine:
         if not context.platform_features.analytics_enabled:
             return
         provider = self.provider
-        kind = is_local_provider(provider) and context.has_foundation
-        if kind:
+        kind = False
+        if is_local_provider(provider) and context.has_foundation:
+            kind = True
             arch = provider.tools.docker.server_arch(env=provider.env) or platform.machine()
             if provider.config.images.builds_superset(arch):
                 return
