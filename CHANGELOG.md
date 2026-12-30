@@ -15,6 +15,14 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
+## Unreleased
+
+### Changed
+
+- With metrics on, Prometheus requests 25m CPU and 160Mi of memory instead of 100m and 256Mi, and kube-state-metrics
+  requests 64Mi of memory instead of 32Mi, following the
+  [24-hour measurement](docs/reference/metrics.md#measured-over-24-hours). Limits and retention are unchanged.
+
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in
