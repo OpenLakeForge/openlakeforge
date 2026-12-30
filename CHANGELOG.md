@@ -49,6 +49,10 @@ for how a release is cut and verified.
   alert state over the current one, so an alert opened while the restore had services stopped was never
   closed and its GitHub discussion stayed open. The current state and the alert history are now kept,
   and an alert evaluation during the restore can no longer fail it (#339).
+- A stack on Scaleway no longer stops working when Scaleway moves the address of the Kubernetes API. The network
+  policies allowed only the address read at the last deploy, so runs failed and the platform API answered 503 until
+  the next deploy. They now allow the whole private network of the cluster on the API ports. Run
+  `olf infra deploy` once to apply it (#339).
 
 ### Migration notes
 

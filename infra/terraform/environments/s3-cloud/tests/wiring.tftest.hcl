@@ -41,6 +41,11 @@ override_data {
 }
 
 override_data {
+  target = data.scaleway_vpc_private_network.cluster
+  values = { ipv4_subnet = [{ subnet = "172.16.4.0/22" }] }
+}
+
+override_data {
   target = data.kubernetes_nodes.all
   values = { nodes = [{ status = [{ addresses = [{ type = "InternalIP", address = "172.16.4.2" }] }] }] }
 }
@@ -872,6 +877,12 @@ run "the_scaleway_pod_and_service_ranges_are_excluded_from_any" {
     condition     = local.providers[var.cloud_provider].internal_cidrs == ["100.64.0.0/15", "10.32.0.0/20"]
     error_message = "Kapsule's default pod and Service ranges"
   }
+
+  # The endpoint moves inside the private network without a deploy.
+  assert {
+    condition     = contains(local.apiserver_cidrs, "172.16.4.0/22")
+    error_message = "the API server rows allow the whole private network, not only the endpoint read at apply"
+  }
 }
 
 run "the_ovhcloud_pod_and_service_ranges_are_excluded_from_any" {
@@ -907,6 +918,11 @@ run "the_ovhcloud_pod_and_service_ranges_are_excluded_from_any" {
   assert {
     condition     = local.providers[var.cloud_provider].internal_cidrs == ["10.2.0.0/16", "10.3.0.0/16"]
     error_message = "MKS's default pod and Service ranges"
+  }
+
+  assert {
+    condition     = length(data.scaleway_vpc_private_network.cluster) == 0
+    error_message = "MKS never asks Scaleway for a private network"
   }
 }
 

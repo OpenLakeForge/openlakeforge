@@ -9,7 +9,7 @@ variable "flows" {
 }
 
 variable "apiserver_cidrs" {
-  description = "Addresses (/32) of the kubernetes Service and the API server endpoints, for rows whose destination scope is apiserver (F20)."
+  description = "Addresses of the kubernetes Service and the API server endpoints (/32), and the network the endpoint can move in where the provider moves it, for rows whose destination scope is apiserver (F20)."
   type        = list(string)
 }
 

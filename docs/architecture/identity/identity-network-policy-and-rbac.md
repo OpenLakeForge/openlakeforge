@@ -131,7 +131,10 @@ F11, F36 and F48 name it instead of the stage namespaces, a stage reaches it
 (F10) and it reaches Polaris and the store (F8). The pod and Service ranges
 excluded from `any` are the provider's defaults (Kapsule `100.64.0.0/15` and
 `10.32.0.0/20`, MKS `10.2.0.0/16` and `10.3.0.0/16`); node and API server
-addresses are read at apply, so an autoscaled node needs a re-apply.
+addresses are read at apply, so an autoscaled node needs a re-apply. Kapsule can
+move the API server address while the stack runs, so there the API server rows
+also allow the cluster's whole private network; MKS has only the addresses read
+at apply.
 
 Everything not in the table is denied: notably stage to stage, stage to Dex,
 PostgreSQL from outside the F6 sources, the SeaweedFS master, filer and volume
