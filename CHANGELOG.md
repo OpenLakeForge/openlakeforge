@@ -15,6 +15,19 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
+## [Unreleased]
+
+### Added
+
+- An SLA that stays unjudgeable for an hour (`evidence_unavailable` or `no_quality_evidence`) opens the product's
+  `sla_breach` alert at `warning`, saying that it cannot be judged. It opened nothing before.
+
+### Fixed
+
+- A duration longer than 36500 days in an `sla` or in `alerts.yml` is now refused with the field's name. It passed
+  the check or crashed it, and could stop the evaluation that subtracts it from a date.
+- A successful run with no end time no longer counts as evidence for an SLA.
+
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in
@@ -27,8 +40,6 @@ first**: the upgrade starts deleting old logs on the clouds and moves OpenMetada
 - The optional `lakehouse_code/maintenance.yml` sets when `iceberg_maintenance` runs on `prod`, as a five-field cron
   expression in UTC. Tables loaded in small batches need it daily or more often. Without the file nothing changes:
   Sundays at 04:00. The schedule keeps the name `iceberg_maintenance_weekly`, so one you enabled stays enabled.
-- An SLA that stays unjudgeable for an hour (`evidence_unavailable` or `no_quality_evidence`) opens the product's
-  `sla_breach` alert at `warning`, saying that it cannot be judged. It opened nothing before.
 
 ### Changed
 
@@ -52,9 +63,6 @@ first**: the upgrade starts deleting old logs on the clouds and moves OpenMetada
 
 ### Fixed
 
-- A duration longer than 36500 days in an `sla` or in `alerts.yml` is now refused with the field's name. It passed
-  the check or crashed it, and could stop the evaluation that subtracts it from a date.
-- A successful run with no end time no longer counts as evidence for an SLA.
 - **A Gold merge on Trino that ran while `iceberg_maintenance` compacted the same table could leave every
   updated row there twice.** Both runs succeeded. It needs `compact: true` with the `bergman` engine, which is
   off by default. Bergman 0.7.0 did not record the files it had replaced; 0.8.0 does, so the merge now fails and
