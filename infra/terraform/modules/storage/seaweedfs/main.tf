@@ -236,9 +236,9 @@ resource "kubernetes_job_v1" "bucket" {
 }
 
 # A filer path rule gives every object written under the prefix a TTL, and the
-# filer stops serving it when that passes. SeaweedFS 4.48 does this for
-# `fs.configure -ttl` and not for a lifecycle rule put through the S3 API
-# (checked: the rule round-trips, but no path rule exists and nothing expires).
+# filer stops serving it when that passes. A lifecycle rule put through the S3
+# API is stored but creates no TTL: `weed admin` and `weed worker`, which are
+# not deployed, apply it (checked on 4.59, 2026-12-30; ADR 0022, decision 6).
 resource "kubernetes_job_v1" "object_retention" {
   count = var.object_retention == null ? 0 : 1
 

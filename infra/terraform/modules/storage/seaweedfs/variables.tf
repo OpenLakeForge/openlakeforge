@@ -99,7 +99,7 @@ variable "identities" {
 }
 
 variable "object_retention" {
-  description = "Expiry of objects under key prefixes of one bucket: `days_by_prefix` maps each prefix to the days its objects are kept. Applied as a SeaweedFS filer path TTL (`fs.configure -ttl`), because the S3 lifecycle API stores a rule in 4.48 without ever creating the TTL (ADR 0022, decision 6). It acts on objects written after it is set, so it never shortens the life of what already exists. Above 255 days the TTL is whole weeks, months (30 days) or years (365 days), rounded up when the days do not divide. Null applies none."
+  description = "Expiry of objects under key prefixes of one bucket: `days_by_prefix` maps each prefix to the days its objects are kept. Applied as a SeaweedFS filer path TTL (`fs.configure -ttl`), because an S3 lifecycle rule creates no TTL and only SeaweedFS's admin and worker, which are not deployed, apply it (ADR 0022, decision 6). It acts on objects written after it is set, so it never shortens the life of what already exists. Above 255 days the TTL is whole weeks, months (30 days) or years (365 days), rounded up when the days do not divide. Null applies none."
   type = object({
     bucket         = string
     days_by_prefix = map(number)

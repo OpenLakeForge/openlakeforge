@@ -118,6 +118,17 @@ rules and only warns when they are refused, so `retention_supported` stays
 `modules/storage/scaleway-object-storage`,
 `modules/storage/ovhcloud-object-storage` and `modules/storage/aws-s3`.
 
+On SeaweedFS 4.59 (checked 2026-12-30), a lifecycle rule put through the S3 API
+is stored and creates no TTL. `weed admin` with a `weed worker` (job
+`s3_lifecycle`) applies it, as does the shell's `s3.lifecycle.run-shard` by
+hand; the local adapter runs none of them. The check moved objects' recorded
+times two days back instead of waiting: the hand run removed those under the
+prefix, one written before the rule included. The path TTL stays, because it
+works today and switching brings nothing by itself. Switching would be worth it
+if the admin and worker were deployed anyway, or if the TTL's limits began to
+matter: objects already stored, a changed `retention_days`, the v1 objects and
+the rounding above 255 days.
+
 **D7. A read of the archive is bounded by what it lists, fetches and holds, and
 returns exactly what a sequential read would.** A v2 read lists only the hour
 partitions its window touches, with no slack hour, and reads a day's objects
@@ -186,7 +197,7 @@ signals, their thresholds and the spool probe are in
 | Keep polling, shorten the interval | Short-lived pods still vanish between runs and the overlap stays |
 | A retry count as the loss point | It discards data on the first long outage |
 | A strftime time in the object key | After an outage it names the wrong hour |
-| An S3 lifecycle rule for retention on local | SeaweedFS stores it and never creates a TTL from it |
+| An S3 lifecycle rule for retention on local | SeaweedFS applies it only through its admin and worker, which are not deployed (D6) |
 | Loki | Not required by #22; an indexed backend is the optional #795 |
 
 ## History
@@ -208,3 +219,5 @@ signals, their thresholds and the spool probe are in
   AWS.
 - 2026-12-27: D1 names every provider where the collector runs.
 - 2026-12-28 (#2158): D6: OVHcloud's bucket Job sets the lifecycle rules.
+- 2026-12-30 (#1410): D6: lifecycle rules checked again on SeaweedFS 4.59; the
+  path TTL stays.

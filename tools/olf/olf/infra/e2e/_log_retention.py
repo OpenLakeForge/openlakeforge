@@ -1,8 +1,8 @@
 """The log archive's retention is applied by the object store, not only reported (ADR 0022, decision 6).
 
-SeaweedFS 4.48 accepts and returns a lifecycle rule put through the S3 API but creates no TTL for it, so the local
-adapter sets a filer path TTL (`fs.configure -ttl`, modules/storage/seaweedfs). Three facts are checked on the
-running store:
+SeaweedFS 4.59 (checked 2026-12-30) stores a lifecycle rule put through the S3 API but creates no TTL for it, and
+applies it only through its admin and worker, which the local adapter does not deploy. It sets a filer path TTL instead
+(`fs.configure -ttl`, modules/storage/seaweedfs). Three facts are checked on the running store:
 
 1. the filer's configuration holds a rule of the profile's `retention_days` for each v2 prefix of the stage and of
    the platform;
