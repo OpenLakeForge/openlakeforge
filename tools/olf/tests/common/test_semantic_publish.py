@@ -603,13 +603,20 @@ def test_a_product_that_declares_an_owner_must_hold_one_for_its_metrics_to_match
     assert any("declares an owner but OpenMetadata holds none" in p for p in owned)
 
 
-def test_a_composite_key_declared_out_of_order_is_not_written_again(om: FakeWithMetrics) -> None:
+def test_composite_keys_declared_out_of_order_are_not_written_again(om: FakeWithMetrics) -> None:
     model = _model()
+    keys = ("product_id", "account_id")
     datasets = tuple(
-        dataclasses.replace(d, primary_key=("line_id", "account_id")) if d.name == "fct_order_lines" else d
-        for d in model.datasets
+        dataclasses.replace(d, primary_key=keys) if d.name == "fct_order_lines" else d for d in model.datasets
     )
-    publisher = _publisher(om, [dataclasses.replace(model, datasets=datasets)])
+    relationships = tuple(
+        dataclasses.replace(r, from_columns=keys, to_columns=("account_id", "product_id"))
+        if r.to_dataset == "dim_account"
+        else r
+        for r in model.relationships
+    )
+    om.entities["tables"][f"{SCHEMA}.dim_account"]["columns"].append({"name": "product_id"})
+    publisher = _publisher(om, [dataclasses.replace(model, datasets=datasets, relationships=relationships)])
     publisher.publish()
     om.calls.clear()
 

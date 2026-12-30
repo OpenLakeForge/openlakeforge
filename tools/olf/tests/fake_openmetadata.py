@@ -242,7 +242,13 @@ class FakeOpenMetadata:
                 else:
                     node[leaf] = copy.deepcopy(op["value"])
             for constraint in entity.get("tableConstraints") or []:
-                constraint["columns"] = sorted(constraint["columns"])  # as 1.13.6 does on update
+                # As 2.1.2 does on update: by column, each referred column moving with its own.
+                referred = constraint.get("referredColumns")
+                if referred and len(referred) == len(constraint["columns"]):
+                    pairs = sorted(zip(constraint["columns"], referred, strict=True))
+                    constraint["columns"], constraint["referredColumns"] = map(list, zip(*pairs, strict=True))
+                else:
+                    constraint["columns"] = sorted(constraint["columns"])
             by_id = {e["id"]: e for e in self.entities.get("glossaryTerms", {}).values()}
             for relation in entity.get("relatedTerms") or []:
                 # 1.13.6 keeps a relation on both terms and returns the related term's FQN in the reference.

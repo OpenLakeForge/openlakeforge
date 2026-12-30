@@ -119,13 +119,15 @@ def _tag(term_fqn: str) -> dict[str, str]:
 
 
 def _constraint_key(constraint: Mapping[str, Any]) -> tuple[Any, ...]:
-    return (
-        constraint.get("constraintType"),
-        # OpenMetadata 1.13.6 returns `columns` sorted, so their declared order cannot be compared.
-        tuple(sorted(constraint.get("columns") or ())),
-        tuple(constraint.get("referredColumns") or ()),
-        constraint.get("relationshipType"),
-    )
+    columns = constraint.get("columns") or []
+    referred = constraint.get("referredColumns") or []
+    # OpenMetadata returns `columns` sorted, each referred column moving with its own, so the declared order cannot
+    # be compared.
+    if len(columns) == len(referred):
+        order: tuple[Any, ...] = tuple(sorted(zip(columns, referred, strict=True)))
+    else:
+        order = (tuple(sorted(columns)), tuple(sorted(referred)))
+    return (constraint.get("constraintType"), order, constraint.get("relationshipType"))
 
 
 @dataclass(frozen=True)
