@@ -592,3 +592,19 @@ def test_a_product_that_declares_an_owner_must_hold_one_for_its_metrics_to_match
 
     assert not any("declares an owner" in p for p in unowned)
     assert any("declares an owner but OpenMetadata holds none" in p for p in owned)
+
+
+def test_a_composite_key_declared_out_of_order_is_not_written_again(om: FakeWithMetrics) -> None:
+    model = _model()
+    datasets = tuple(
+        dataclasses.replace(d, primary_key=("line_id", "account_id")) if d.name == "fct_order_lines" else d
+        for d in model.datasets
+    )
+    publisher = _publisher(om, [dataclasses.replace(model, datasets=datasets)])
+    publisher.publish()
+    om.calls.clear()
+
+    publisher.publish()
+
+    assert om.writes == []
+    assert publisher.drift() == []

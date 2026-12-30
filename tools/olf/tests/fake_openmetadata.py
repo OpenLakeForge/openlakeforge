@@ -228,6 +228,8 @@ class FakeOpenMetadata:
                     node.append(copy.deepcopy(op["value"]))
                 else:
                     node[leaf] = copy.deepcopy(op["value"])
+            for constraint in entity.get("tableConstraints") or []:
+                constraint["columns"] = sorted(constraint["columns"])  # as 1.13.6 does on update
             by_id = {e["id"]: e for e in self.entities.get("glossaryTerms", {}).values()}
             for relation in entity.get("relatedTerms") or []:
                 # 1.13.6 keeps a relation on both terms and returns the related term's FQN in the reference.
