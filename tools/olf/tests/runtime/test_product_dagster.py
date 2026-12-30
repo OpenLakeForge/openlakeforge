@@ -1879,7 +1879,7 @@ def test_a_job_is_sized_from_the_images_jobs_yml_and_the_catalog_activation_hand
 def test_a_sized_job_runs_its_floe_jobs_at_its_own_size(tmp_path: Path) -> None:
     from dataclasses import asdict
 
-    from floe_dagster.kubernetes_runner import sized_for
+    from floe_dagster.k8s_job_spec import sized_for
     from floe_dagster.manifest import load_manifest_source
     from openlakeforge_runtime.floe_profile import write_profile
 
