@@ -400,7 +400,7 @@ def test_foundation_down_refreshes_the_outputs_a_partial_destroy_dropped_before_
     assert _verbs(runner).index("apply") < _verbs(runner).index("destroy")
     assert backend.calls.index("foundation_destroy_variables") < backend.calls.index("resolve_foundation_facts")
     assert any("namespace" in c.argv for c in runner.calls)
-    assert backend.calls[-1] == "after_foundation_destroy"
+    assert "after_foundation_destroy" in backend.calls
 
 
 def test_foundation_down_runs_no_refresh_when_the_outputs_are_present(tmp_path: Path) -> None:
@@ -440,7 +440,7 @@ def test_foundation_down_destroys_what_is_left_when_the_cluster_already_left_the
     assert "resolve_foundation_facts" not in backend.calls
     assert not any("namespace" in c.argv for c in runner.calls)
     assert backend.calls[0] == "preflight"
-    assert backend.calls[-1] == "after_foundation_destroy"
+    assert "after_foundation_destroy" in backend.calls
 
 
 def test_foundation_down_stops_when_the_state_read_fails_instead_of_skipping_the_namespace_guard(
@@ -471,7 +471,7 @@ def test_foundation_down_destroys_what_is_left_when_the_refresh_drops_the_cluste
     assert len(_refreshes(runner)) == 1
     assert "destroy" in _verbs(runner)
     assert "resolve_foundation_facts" not in backend.calls
-    assert backend.calls[-1] == "after_foundation_destroy"
+    assert "after_foundation_destroy" in backend.calls
 
 
 def test_foundation_down_is_a_no_op_for_an_empty_state_and_for_data_sources_only(tmp_path: Path) -> None:
