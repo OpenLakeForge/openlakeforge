@@ -4,8 +4,8 @@ import json
 import re
 import subprocess
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Any
 from pathlib import Path
+from typing import Any
 
 import pytest
 from _alerts_support import evaluate
