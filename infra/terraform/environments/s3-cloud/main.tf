@@ -463,8 +463,8 @@ module "openmetadata" {
 }
 
 locals {
-  # Only with an issuer deployed (spec.identity); without one OpenMetadata keeps its basic login, so the bootstrap
-  # mints no automation bot and GitHub role sync cannot run.
+  # Only with an issuer deployed (spec.identity); without one OpenMetadata keeps its basic login and GitHub role
+  # sync does not run.
   openmetadata_oidc = !local.identity_deployed ? null : {
     issuer_url   = local.identity_oidc.issuer_url
     scope        = local.identity_scope

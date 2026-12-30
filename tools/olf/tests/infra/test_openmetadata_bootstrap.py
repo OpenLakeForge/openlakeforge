@@ -142,8 +142,8 @@ def store(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], dict[str, st
     return secrets
 
 
-def _run(om: FakeServer, *, sso: bool = False) -> None:
-    _bootstrap.bootstrap_auth(access.Route(om.url), "ns", email=EMAIL, sso=sso)
+def _run(om: FakeServer) -> None:
+    _bootstrap.bootstrap_auth(access.Route(om.url), "ns", email=EMAIL)
 
 
 def test_first_run_changes_the_default_password_and_stores_the_ingestion_token(om: FakeServer, store: dict) -> None:
@@ -153,7 +153,18 @@ def test_first_run_changes_the_default_password_and_stores_the_ingestion_token(o
     assert om.password == password
     assert len(password) == 28 and password.endswith("Aa1!")
     assert store[("ns", _auth.INGESTION_BOT_SECRET)] == {_auth.INGESTION_BOT_JWT_KEY: om.tokens["id-ingestion-bot"]}
-    assert ("ns", _auth.AUTOMATION_BOT) not in store  # no SSO, no bot
+    assert store[("ns", _auth.AUTOMATION_BOT)] == {_auth.AUTOMATION_JWT_KEY: om.tokens["id-olf-automation"]}
+    assert OpenMetadataClient(om.url).login(EMAIL, password) is None  # people still sign in as before
+
+
+def test_a_stack_that_already_exists_without_a_bot_gets_one(om: FakeServer, store: dict) -> None:
+    om.password = "kept-passwordAa1!"
+    store[("ns", _auth.ADMIN_SECRET)] = {"admin-password": om.password}
+
+    _run(om)
+
+    assert store[("ns", _auth.AUTOMATION_BOT)] == {_auth.AUTOMATION_JWT_KEY: om.tokens["id-olf-automation"]}
+    assert ("PUT", "/api/v1/users/changePassword") not in om.calls
 
 
 def test_rerun_reuses_the_stored_password_and_never_changes_it(om: FakeServer, store: dict) -> None:
@@ -174,8 +185,10 @@ def test_a_stored_password_that_no_longer_matches_fails_loudly(om: FakeServer, s
         _run(om)
 
 
-def test_sso_creates_the_automation_bot_then_later_runs_authenticate_with_it(om: FakeServer, store: dict) -> None:
-    _run(om, sso=True)
+def test_the_bootstrap_creates_the_automation_bot_then_later_runs_authenticate_with_it(
+    om: FakeServer, store: dict
+) -> None:
+    _run(om)
 
     stored = store[("ns", _auth.AUTOMATION_BOT)]
     assert stored == {_auth.AUTOMATION_JWT_KEY: om.tokens["id-olf-automation"]}
@@ -183,7 +196,7 @@ def test_sso_creates_the_automation_bot_then_later_runs_authenticate_with_it(om:
 
     om.sso = True  # basic login is now refused
     om.calls.clear()
-    _run(om, sso=True)
+    _run(om)
 
     assert ("POST", "/api/v1/users/login") not in om.calls
     assert ("PUT", "/api/v1/users") not in om.calls
@@ -192,10 +205,10 @@ def test_sso_creates_the_automation_bot_then_later_runs_authenticate_with_it(om:
 
 
 def test_a_stale_automation_token_falls_back_to_basic_login_and_is_replaced(om: FakeServer, store: dict) -> None:
-    _run(om, sso=True)
+    _run(om)
     store[("ns", _auth.AUTOMATION_BOT)] = {_auth.AUTOMATION_JWT_KEY: "stale"}  # a rebuilt database
 
-    _run(om, sso=True)
+    _run(om)
 
     assert store[("ns", _auth.AUTOMATION_BOT)][_auth.AUTOMATION_JWT_KEY] == om.tokens["id-olf-automation"]
 
@@ -204,7 +217,7 @@ def test_a_bot_that_is_not_an_admin_is_rejected_and_nothing_is_stored(om: FakeSe
     om.bot_admin = False
 
     with pytest.raises(OpenMetadataError, match="not an administrator"):
-        _run(om, sso=True)
+        _run(om)
 
     assert ("ns", _auth.AUTOMATION_BOT) not in store
 
@@ -306,13 +319,12 @@ def _stack_first_deployed_with_identity(om: FakeServer, store: dict) -> str:
     return "from-the-secretAa1!"
 
 
-@pytest.mark.parametrize("sso", [False, True])
 def test_the_token_path_sets_the_secrets_password_once_basic_login_is_back(
-    om: FakeServer, store: dict, capsys: pytest.CaptureFixture[str], sso: bool
+    om: FakeServer, store: dict, capsys: pytest.CaptureFixture[str]
 ) -> None:
     password = _stack_first_deployed_with_identity(om, store)
 
-    _run(om, sso=sso)
+    _run(om)
 
     assert om.password == password
     assert OpenMetadataClient(om.url).login(EMAIL, password) is None
@@ -332,7 +344,7 @@ def test_under_sso_the_token_path_does_not_touch_the_password(om: FakeServer, st
     _stack_first_deployed_with_identity(om, store)
     om.sso = True
 
-    _run(om, sso=True)
+    _run(om)
 
     assert om.password == "admin"
     assert ("POST", "/api/v1/users/login") not in om.calls

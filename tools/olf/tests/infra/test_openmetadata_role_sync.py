@@ -189,7 +189,12 @@ _READ_ERROR = "<the read fails>"
 
 
 def _apply(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, identity, app_id: str | None, bot: str | None = "jwt"
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    identity,
+    app_id: str | None,
+    bot: str | None = "jwt",
+    sso: bool = True,
 ) -> tuple[str, list[dict]]:
     applied: list[dict] = []
     (tmp_path / "openlakeforge.yaml").write_text("")
@@ -210,6 +215,7 @@ def _apply(
         return value
 
     monkeypatch.setattr(k8s, "secret_value", secret)
+    monkeypatch.setattr(k8s, "configmap_data", lambda *_a, **_k: {} if sso else None)
     return _role_sync.apply_role_sync("olf-system", om_url="http://om"), applied
 
 
@@ -265,9 +271,15 @@ def test_the_profile_is_read_from_the_named_deployment_profile(tmp_path: Path, m
 
 
 def test_no_sync_without_the_automation_bot(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without SSO there is no bot, and a CronJob reading its Secret would never start (#1819)."""
+    """A CronJob reading a Secret that does not exist would never start (#1819)."""
     message, applied = _apply(tmp_path, monkeypatch, SimpleNamespace(github=GITHUB), "1", bot=None)
     assert "automation bot" in message
+    assert applied == []
+
+
+def test_no_sync_with_the_bot_but_without_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    message, applied = _apply(tmp_path, monkeypatch, SimpleNamespace(github=GITHUB), "1", sso=False)
+    assert "does not sign in through the issuer" in message
     assert applied == []
 
 

@@ -110,7 +110,7 @@ def assert_superset_dashboards(dashboards: list[Mapping[str, Any]], expected: Ma
 @contextmanager
 def openmetadata_client(cfg: E2EConfig) -> Iterator[tuple[OpenMetadataClient, str | None]]:
     """An OpenMetadata client for the shared platform, reached through its service route, and the automation token
-    it carries (None when the client logged in as the admin, as on a cloud with no automation bot)."""
+    it carries (None when the client logged in as the admin, on a stack with no automation bot yet)."""
     assert cfg.openmetadata_local_port is not None
     log_path = f"/tmp/openlakeforge-{cfg.env}-openmetadata-port-forward.log"
     with access.service_route(
@@ -472,7 +472,7 @@ def check_openmetadata_product_sla(cfg: E2EConfig) -> None:
 
 
 def _openmetadata_e2e_login(client: OpenMetadataClient, password: str) -> None:
-    if client.token:  # the automation bot's: with SSO on, basic login answers 403
+    if client.token:  # the automation bot's
         return
     last_error: Exception | None = None
     for _ in range(60):

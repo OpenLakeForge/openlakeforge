@@ -1,4 +1,4 @@
-"""The admin automation bot token that replaces basic login once SSO is on."""
+"""The admin automation bot token `olf` deploys with, with sign-in on or off."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def admin_password(
 def automation_token(
     namespace: str, *, kube_context: str | None = None, environ: Mapping[str, str] | None = None
 ) -> str | None:
-    """The bot's JWT, or None without the Secret: OpenMetadata still has basic login."""
+    """The bot's JWT, or None without the Secret: the bootstrap has not created the bot yet."""
     try:
         return (
             k8s.secret_value(AUTOMATION_BOT, AUTOMATION_JWT_KEY, namespace, kube_context=kube_context, environ=environ)
