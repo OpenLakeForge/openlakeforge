@@ -215,11 +215,12 @@ def _domain_tags(client: OpenMetadataClient, name: str) -> tuple[str, list[dict[
 def _add_domain_tags(client: OpenMetadataClient, name: str, *fqns: str) -> None:
     path, held = _domain_tags(client, name)
     labels = [tag_ref(fqn) for fqn in fqns]
-    operations = [{"op": "add", "path": "/tags/-", "value": label} for label in labels]
+    appends: list[dict[str, Any]] = [{"op": "add", "path": "/tags/-", "value": label} for label in labels]
+    create: list[dict[str, Any]] = [{"op": "add", "path": "/tags", "value": labels}]
     client.request(
         "PATCH",
         path,
-        json_body=operations if held else [{"op": "add", "path": "/tags", "value": labels}],
+        json_body=appends if held else create,
         content_type="application/json-patch+json",
     )
 
