@@ -137,7 +137,7 @@ def _superset_source_checkout(tmp_path: Path) -> tuple[Path, dict]:
     images_dir = tmp_path / "images/superset"
     images_dir.mkdir(parents=True)
     (images_dir / "Dockerfile").write_text("FROM apache/superset:6.1.0\n")
-    (images_dir / "olf_oidc.py").write_text("import trino_settings\n")
+    (images_dir / "extra_module.py").write_text("import trino_settings\n")
     catalog = {
         "components": {
             "images": {"superset_base": _SUPERSET_BASE_REF},
@@ -163,7 +163,7 @@ def test_check_image_source_pins_flags_edited_source_without_repin(tmp_path: Pat
     ImportError. The recorded fingerprint is what makes the skew visible.
     """
     root, catalog = _superset_source_checkout(tmp_path)
-    (root / "images/superset/olf_trino.py").write_text("import trino_settings\n")
+    (root / "images/superset/other_module.py").write_text("import trino_settings\n")
     result = _readiness._check_image_source_pins(root, catalog)
     assert not result.ok
     assert "superset" in result.detail
@@ -211,14 +211,12 @@ def test_check_image_source_pins_flags_an_entry_without_a_fingerprint_scheme(tmp
 
 
 def test_image_source_fingerprint_ignores_pycache(tmp_path: Path) -> None:
-    """The superset tests load these modules with importlib, which writes
-    __pycache__ into images/superset on a dev machine; it is not build input.
-    """
+    """Importing a module from images/superset writes __pycache__ there on a dev machine; it is not build input."""
     root, _catalog = _superset_source_checkout(tmp_path)
     before = _readiness._image_source_fingerprint(root, "superset", {"superset_base": _SUPERSET_BASE_REF})
     cache = root / "images/superset/__pycache__"
     cache.mkdir()
-    (cache / "olf_oidc.cpython-312.pyc").write_bytes(b"\x00compiled")
+    (cache / "extra_module.cpython-312.pyc").write_bytes(b"\x00compiled")
     after = _readiness._image_source_fingerprint(root, "superset", {"superset_base": _SUPERSET_BASE_REF})
     assert before == after
 

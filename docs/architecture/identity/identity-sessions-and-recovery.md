@@ -61,7 +61,7 @@ for the GitHub adapter, as a revision of the original policy.
 | Action | What it ends | What survives |
 | --- | --- | --- |
 | Portal **Sign out** button | The perimeter cookie, through oauth2-proxy's `/oauth2/sign_out`; the browser lands on the portal's unprotected `/signed-out.html` | Dex's refresh token, which is not revoked and lapses after 30 min unused; native Superset and OpenMetadata sessions; the GitHub session |
-| Superset **Logout** | Superset's own session, then the same perimeter sign-out (`images/superset/olf_security.py`) | As above, except Superset's session |
+| Superset **Logout** | Superset's own session, then the same perimeter sign-out (`LOGOUT_REDIRECT_URL`) | As above, except Superset's session |
 | OpenMetadata logout | OpenMetadata's own session only; it is not chained to the perimeter sign-out | The perimeter cookie and the GitHub session |
 
 The sign-out address is set in the local root's `contracts.tf` (`sign_out_url`)

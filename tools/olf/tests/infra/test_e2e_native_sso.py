@@ -67,7 +67,7 @@ def _browser(dashboard: list[str] | None, dataset: list[str] | None) -> Any:
     [
         ("Gamma", ["can_read", "can_write"], ["can_read"]),
         ("read-only", ["can_read"], ["can_read"]),
-        ("read-only", ["can_read"], None),  # olf_viewer: Superset refuses its dataset _info
+        ("read-only", ["can_read"], None),  # Public: Superset refuses its dataset _info
         ("Alpha", ["can_read", "can_write"], ["can_read", "can_write"]),
     ],
 )

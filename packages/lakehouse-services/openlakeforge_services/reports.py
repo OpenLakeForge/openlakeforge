@@ -33,7 +33,7 @@ PER_USER_EXTRA = {"per_user_caching": True, "metadata_cache_timeout": {}}
 # replaces it with the target stage's connection, and `unpack_export_bundle`
 # puts it back so an exported bundle promotes unchanged.
 STAGE_NEUTRAL_SQLALCHEMY_URI = "trino://superset@trino:8080/iceberg"
-# Superset creates this role empty (images/superset/olf_oidc.py); analysts and
+# Superset's init script creates this role empty (infra/terraform/modules/analytics/superset); analysts and
 # viewers read nothing until it holds the imported schemas.
 DATA_ACCESS_ROLE = "olf_data_access"
 # The platform API's Superset service user and role (ADR 0021, decision 3), created by Superset's init script

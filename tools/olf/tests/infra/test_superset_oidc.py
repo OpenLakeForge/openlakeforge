@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import sys
+import types
 from pathlib import Path
 from typing import Any
 
@@ -9,10 +11,11 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[4]
-_spec = importlib.util.spec_from_file_location("olf_oidc", ROOT / "images/superset/olf_oidc.py")
+MODULE = ROOT / "infra/terraform/modules/analytics/superset"
+_spec = importlib.util.spec_from_file_location("olf_superset", MODULE / "olf_superset.py")
 assert _spec and _spec.loader
-olf_oidc = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(olf_oidc)
+olf_superset = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(olf_superset)
 
 GRANTS = yaml.safe_load((ROOT / "release/identity-roles.yaml").read_text())["grants"]["reporting"]
 # Dex: `<organisation>:<team-slug>`. A bare issuer: the group named as the role.
@@ -39,40 +42,40 @@ def _cfg(role_mapping: dict[str, list[str]]) -> dict[str, Any]:
 
 
 def test_each_canonical_role_maps_to_its_native_roles() -> None:
-    mapping = olf_oidc.settings(_cfg(DEX), "s")["AUTH_ROLES_MAPPING"]
+    mapping = olf_superset.settings(_cfg(DEX), "s")["AUTH_ROLES_MAPPING"]
 
     assert mapping == {
         "acme:admins": ["Admin"],
         "acme:engineers": ["Alpha"],
         "acme:analysts": ["Gamma", "olf_data_access"],
-        "acme:viewers": ["olf_data_access", "olf_viewer"],
+        "acme:viewers": ["Public", "olf_data_access"],
     }
 
 
 def test_the_mapping_follows_the_contract_claim_values_not_the_issuer() -> None:
-    mapping = olf_oidc.settings(_cfg(BARE), "s")["AUTH_ROLES_MAPPING"]
+    mapping = olf_superset.settings(_cfg(BARE), "s")["AUTH_ROLES_MAPPING"]
 
     assert mapping["platform-admin"] == ["Admin"]
-    assert mapping["viewer"] == ["olf_data_access", "olf_viewer"]
+    assert mapping["viewer"] == ["Public", "olf_data_access"]
 
 
 def test_a_claim_value_shared_by_two_roles_gets_the_union() -> None:
-    mapping = olf_oidc.roles_mapping({"analyst": ["g"], "data-engineer": ["g"]}, GRANTS)
+    mapping = olf_superset.roles_mapping({"analyst": ["g"], "data-engineer": ["g"]}, GRANTS)
 
     assert mapping == {"g": ["Alpha", "Gamma", "olf_data_access"]}
 
 
 def test_a_role_without_a_reporting_grant_maps_to_nothing() -> None:
-    assert olf_oidc.roles_mapping({"intruder": ["x"]}, GRANTS) == {}
+    assert olf_superset.roles_mapping({"intruder": ["x"]}, GRANTS) == {}
 
 
 def test_an_unknown_grant_fails_loudly() -> None:
     with pytest.raises(KeyError):
-        olf_oidc.roles_mapping({"viewer": ["g"]}, {"viewer": "Superuser"})
+        olf_superset.roles_mapping({"viewer": ["g"]}, {"viewer": "Superuser"})
 
 
 def test_login_goes_through_the_issuer_with_least_privilege_and_a_bounded_session() -> None:
-    cfg = olf_oidc.settings(_cfg(DEX), "the-secret")
+    cfg = olf_superset.settings(_cfg(DEX), "the-secret")
     remote = cfg["OAUTH_PROVIDERS"][0]["remote_app"]
 
     assert remote["server_metadata_url"] == "https://auth.olf.localhost/.well-known/openid-configuration"
@@ -82,11 +85,22 @@ def test_login_goes_through_the_issuer_with_least_privilege_and_a_bounded_sessio
     assert cfg["AUTH_ROLES_SYNC_AT_LOGIN"] is True
     assert cfg["PERMANENT_SESSION_LIFETIME"] == 15 * 60
     assert cfg["SESSION_REFRESH_EACH_REQUEST"] is False
-    assert cfg["OLF_SIGN_OUT_URL"] == SIGN_OUT
+    assert cfg["LOGOUT_REDIRECT_URL"] == SIGN_OUT
+
+
+def test_viewers_hold_the_native_read_only_role_and_anonymous_visitors_hold_nothing() -> None:
+    cfg = olf_superset.settings(_cfg(DEX), "s")
+
+    # `Public` gets Superset's read-only dashboard permissions; as the anonymous role it would
+    # show them to anyone, so the anonymous role is another one, which holds no permission.
+    assert cfg["PUBLIC_ROLE_LIKE"] == "Public"
+    assert cfg["AUTH_ROLE_PUBLIC"] == "olf_no_access"
+    assert "Public" in cfg["AUTH_ROLES_MAPPING"]["acme:viewers"]
+    assert not {"Public"} & set(cfg["AUTH_ROLES_MAPPING"]["acme:analysts"] + cfg["AUTH_ROLES_MAPPING"]["acme:admins"])
 
 
 def test_the_superset_module_keeps_local_login_unless_an_issuer_is_given() -> None:
-    module = ROOT / "infra/terraform/modules/analytics/superset"
+    module = MODULE
     variables = (module / "variables.tf").read_text()
     oidc = variables[variables.index('variable "oidc"') :]
 
@@ -101,108 +115,11 @@ def test_the_superset_client_redirects_to_the_exact_callback() -> None:
     assert '/api/v1/database/oauth2/",' in contracts
 
 
-class _Globals:
-    """Flask's `g`: attributes set during one request, with `pop`."""
-
-    def pop(self, name: str, default: Any = None) -> Any:
-        return self.__dict__.pop(name, default)
-
-
-def _security(monkeypatch: pytest.MonkeyPatch, claims: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
-    """Load olf_security with Superset and Flask stubbed out."""
-    import sys
-    import types
-
-    session: dict[str, Any] = {}
-    flask = types.ModuleType("flask")
-    flask.session = session  # type: ignore[attr-defined]
-    flask.g = _Globals()  # type: ignore[attr-defined]
-    flask.redirect = lambda url: ("redirect", url)  # type: ignore[attr-defined]
-    flask.current_app = types.SimpleNamespace(config={"OLF_SIGN_OUT_URL": SIGN_OUT})  # type: ignore[attr-defined]
-    base = types.ModuleType("superset.security")
-    fab = types.ModuleType("flask_appbuilder")
-    fab.expose = lambda *_a, **_k: lambda f: f  # type: ignore[attr-defined]
-    views = types.ModuleType("flask_appbuilder.security.views")
-
-    class AuthOAuthView:
-        def login(self, provider: str | None = None) -> str | None:
-            return provider
-
-        def logout(self) -> str:
-            session["olf_login_at"] = None  # FAB's logout_user ends the session
-            return "index"
-
-    views.AuthOAuthView = AuthOAuthView  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "flask_appbuilder", fab)
-    monkeypatch.setitem(sys.modules, "flask_appbuilder.security", types.ModuleType("flask_appbuilder.security"))
-    monkeypatch.setitem(sys.modules, "flask_appbuilder.security.views", views)
-
-    stored: list[tuple[int, dict[str, Any]]] = []
-    trino = types.ModuleType("olf_trino")
-    trino.store_login_token = lambda user_id, token: stored.append((user_id, token))  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "olf_trino", trino)
-
-    class SupersetSecurityManager:
-        def set_oauth_session(self, provider: str, response: dict[str, Any]) -> None:
-            session["oauth"] = (response["access_token"], "")
-
-        def auth_user_oauth(self, userinfo: dict[str, Any]) -> Any:
-            return types.SimpleNamespace(id=7) if userinfo["username"] == "oidc-ann" else userinfo["username"]
-
-    base.SupersetSecurityManager = SupersetSecurityManager  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "flask", flask)
-    monkeypatch.setitem(sys.modules, "superset", types.ModuleType("superset"))
-    monkeypatch.setitem(sys.modules, "superset.security", base)
-    monkeypatch.setitem(sys.modules, "olf_oidc", olf_oidc)
-    spec = importlib.util.spec_from_file_location("olf_security", ROOT / "images/superset/olf_security.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    manager = module.OlfSecurityManager()
-    config = {"OLF_ROLE_CLAIM": "groups", "AUTH_ROLES_MAPPING": {"acme:admins": ["Admin"]}}
-    manager.appbuilder = types.SimpleNamespace(app=types.SimpleNamespace(config=config))
-    manager.oauth_remotes = {"olf": types.SimpleNamespace(userinfo=lambda: claims)}
-    manager.stored = stored  # type: ignore[attr-defined]
-    return manager, session
-
-
-def test_a_user_with_no_mapped_role_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager, session = _security(monkeypatch, {})
-
-    assert manager.auth_user_oauth({"username": "oidc-eve", "role_keys": ["acme:other"]}) is None
-    assert manager.auth_user_oauth({"username": "oidc-eve", "role_keys": []}) is None
-    assert "olf_login_at" not in session
-
-
-def test_a_mapped_user_signs_in_and_starts_the_session_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager, session = _security(monkeypatch, {})
-
-    assert manager.auth_user_oauth({"username": "oidc-ann", "role_keys": ["acme:admins"]}).id == 7
-    assert isinstance(session["olf_login_at"], float)
-
-
-def test_user_info_reads_the_contract_claim_and_prefixes_the_username(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager, _ = _security(monkeypatch, {"preferred_username": "admin", "email": "a@x", "groups": "acme:admins"})
-
-    info = manager.get_oauth_user_info("olf")
-
-    assert info["username"] == "oidc-admin"
-    assert info["role_keys"] == ["acme:admins"]
-
-
 def test_superset_signs_visitors_in_as_admin_only_without_an_issuer() -> None:
     main = (ROOT / "infra/terraform/modules/analytics/superset/main.tf").read_text()
 
     assert "var.oidc != null || !var.public_admin ? [] :" in main
     assert "login_user(user)" in main
-
-
-def test_logout_ends_the_perimeter_session_too(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager, session = _security(monkeypatch, {})
-
-    assert type(manager).authoauthview().logout() == ("redirect", SIGN_OUT)
-    assert session["olf_login_at"] is None  # FAB's own logout still ran first
 
 
 def test_logout_lands_on_a_signed_out_page_outside_the_perimeter() -> None:
@@ -214,39 +131,11 @@ def test_logout_lands_on_a_signed_out_page_outside_the_perimeter() -> None:
     assert "signed-out" not in protected  # built from access_routes, which lacks it
 
 
-def test_the_login_page_goes_straight_to_the_only_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager, session = _security(monkeypatch, {})
-    import types
-
-    cls = type(manager).authoauthview
-    view = cls()
-    view.appbuilder = types.SimpleNamespace(sm=types.SimpleNamespace(oauth_providers=[{"name": "olf"}]))
-
-    assert view.login() == "olf"
-    assert view.login("other") == "other"
-    session["_flashes"] = [("message", "Please log in")]  # ordinary unauthorized redirect
-    assert view.login() == "olf"
-    session["_flashes"] = [("warning", "refused")]  # a refused user must not loop
-    assert view.login() is None
-
-
-def test_the_sign_in_token_seeds_the_trino_row_and_leaves_the_cookie(monkeypatch: pytest.MonkeyPatch) -> None:
-    manager, session = _security(monkeypatch, {})
-    response = {"access_token": "at", "refresh_token": "rt", "expires_in": 3600}
-
-    manager.set_oauth_session("olf", response)
-    assert session["oauth"] == ("at", "")  # FAB needs it for userinfo()
-    manager.auth_user_oauth({"username": "oidc-ann", "role_keys": ["acme:admins"]})
-
-    assert "oauth" not in session
-    assert manager.stored == [(7, response)]
-
-
 def test_the_sign_in_token_names_trino_only_with_a_stage_catalog() -> None:
     plain = {"scope": "openid offline_access", "client_id": "superset"}
-    assert olf_oidc._sign_in_scope(plain) == "openid offline_access"
+    assert olf_superset._sign_in_scope(plain) == "openid offline_access"
 
-    scopes = olf_oidc._sign_in_scope({**plain, "people_catalog": "lakehouse_dev"}).split()
+    scopes = olf_superset._sign_in_scope({**plain, "people_catalog": "lakehouse_dev"}).split()
     assert {"federated:id", "audience:server:client_id:olf-cli", "audience:server:client_id:superset"} <= set(scopes)
 
 
@@ -263,3 +152,199 @@ def test_superset_metadata_uri_carries_no_password() -> None:
     assert "pass" not in uri.group(1).lower()
     assert 'name = "PGPASSWORD"' in main
     assert re.search(r'name\s*=\s*"DB_PASS"', main) is None
+
+
+def test_a_refreshed_token_expires_a_minute_early(app: Any, engine_spec: Any) -> None:
+    olf_superset.install(app)
+
+    assert engine_spec.get_oauth2_fresh_token({"token_request_uri": "u"}, "r")["expires_in"] == 240
+
+
+def test_the_trino_sign_in_reuses_the_superset_client_and_keeps_shared_caches_per_user() -> None:
+    cfg = {
+        "issuer_url": "https://auth.olf.localhost/",
+        "client_id": "superset",
+        "database_redirect_uri": "https://superset-prod.olf.localhost/api/v1/database/oauth2/",
+        "people_catalog": "lakehouse_prod",
+    }
+
+    out = olf_superset.trino_settings(cfg, "s")
+    client = out["DATABASE_OAUTH2_CLIENTS"]["Trino"]
+
+    assert (client["id"], client["secret"]) == ("superset", "s")
+    assert client["token_request_uri"] == "https://auth.olf.localhost/token"
+    assert "audience:server:client_id:olf-cli" in client["scope"].split()
+    assert out["FEATURE_FLAGS"] == {
+        "CACHE_QUERY_BY_USER": True,
+        "CACHE_IMPERSONATION": True,
+        "ALERT_REPORTS": False,
+        "THUMBNAILS": False,
+    }
+    assert "line" in out["VIZ_TYPE_DENYLIST"]
+    # Without it Superset 7 refuses the in-cluster issuer's token endpoint, and no token is refreshed.
+    assert out["DATABASE_OAUTH2_ALLOW_INTERNAL_HOSTS"] is True
+
+
+def test_the_service_clients_database_login_stays_allowed_under_oauth() -> None:
+    # Flask-AppBuilder 5 (Superset 7) refuses `provider: "db"` on /api/v1/security/login under OAuth without it.
+    assert olf_superset.settings(_cfg({}), "s")["AUTH_API_LOGIN_ALLOW_MULTIPLE_PROVIDERS"] is True
+
+
+class _Globals:
+    """Flask's `g`: attributes set during one request, with `pop`."""
+
+    def pop(self, name: str, default: Any = None) -> Any:
+        return self.__dict__.pop(name, default)
+
+
+class _Signal:
+    def __init__(self) -> None:
+        self.receivers: list[Any] = []
+
+    def connect(self, receiver: Any, _app: Any, weak: bool = True) -> None:
+        self.receivers.append(receiver)
+
+    def send(self, user: Any) -> None:
+        for receiver in self.receivers:
+            receiver(object(), user=user)
+
+
+class _App:
+    """The slice of Flask and Flask-AppBuilder that `install` wires into."""
+
+    def __init__(self, claims: dict[str, Any]) -> None:
+        self.config = {"OLF_ROLE_CLAIM": "groups"}
+        self.before_request_hooks: list[Any] = []
+        self.getter: Any = None
+        manager = types.SimpleNamespace(
+            oauth_remotes={"olf": types.SimpleNamespace(userinfo=lambda: claims)},
+            oauth_user_info_getter=self._register_getter,
+        )
+        self.appbuilder = types.SimpleNamespace(sm=manager)
+
+    def _register_getter(self, func: Any) -> None:
+        self.getter = lambda provider, response=None: func(self.appbuilder.sm, provider, response)
+
+    def before_request(self, func: Any) -> Any:
+        self.before_request_hooks.append(func)
+        return func
+
+
+@pytest.fixture
+def flask_session(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    session: dict[str, Any] = {}
+    flask = types.ModuleType("flask")
+    flask.session = session  # type: ignore[attr-defined]
+    flask.g = _Globals()  # type: ignore[attr-defined]
+    flask_login = types.ModuleType("flask_login")
+    flask_login.user_logged_in = _Signal()  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "flask", flask)
+    monkeypatch.setitem(sys.modules, "flask_login", flask_login)
+    return session
+
+
+@pytest.fixture
+def engine_spec(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Superset's refresh, answering with a token of 300 seconds."""
+
+    class TrinoEngineSpec:
+        @classmethod
+        def get_oauth2_fresh_token(cls, config: dict, refresh_token: str) -> dict:
+            return {"access_token": "new", "expires_in": 300}
+
+    modules = {
+        "superset": types.ModuleType("superset"),
+        "superset.db_engine_specs": types.ModuleType("superset.db_engine_specs"),
+        "superset.db_engine_specs.trino": types.ModuleType("superset.db_engine_specs.trino"),
+    }
+    modules["superset.db_engine_specs.trino"].TrinoEngineSpec = TrinoEngineSpec  # type: ignore[attr-defined]
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    return TrinoEngineSpec
+
+
+@pytest.fixture
+def app(flask_session: dict[str, Any], engine_spec: Any) -> _App:
+    return _App({"preferred_username": "admin", "email": "a@x", "groups": "acme:admins"})
+
+
+def test_user_info_reads_the_contract_claim_and_prefixes_the_username(app: _App) -> None:
+    olf_superset.install(app)
+
+    info = app.getter("olf", {"access_token": "at"})
+
+    assert info["username"] == "oidc-admin"  # never the local `admin`, whose roles a login rewrites
+    assert info["role_keys"] == ["acme:admins"]
+
+
+def test_user_info_reads_another_claim_named_by_the_contract(app: _App) -> None:
+    app.config["OLF_ROLE_CLAIM"] = "roles"
+    app.appbuilder.sm.oauth_remotes["olf"] = types.SimpleNamespace(userinfo=lambda: {"sub": "u1", "roles": ["r"]})
+    olf_superset.install(app)
+
+    info = app.getter("olf", {})
+
+    assert (info["username"], info["role_keys"]) == ("oidc-u1", ["r"])
+
+
+def test_the_sign_in_token_seeds_the_trino_row_and_leaves_the_cookie(
+    app: _App, flask_session: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stored: list[tuple[int, dict[str, Any]]] = []
+    monkeypatch.setattr(olf_superset, "store_login_token", lambda user_id, token: stored.append((user_id, token)))
+    olf_superset.install(app)
+    response = {"access_token": "at", "refresh_token": "rt", "expires_in": 3600}
+    flask_session["oauth"] = ("at", "")  # FAB's set_oauth_session; userinfo() needs it
+
+    app.getter("olf", response)
+    sys.modules["flask_login"].user_logged_in.send(types.SimpleNamespace(id=7))  # type: ignore[attr-defined]
+
+    assert "oauth" not in flask_session
+    assert stored == [(7, response)]
+    assert isinstance(flask_session["olf_login_at"], float)
+
+
+def test_a_login_that_did_not_come_from_the_issuer_changes_nothing(
+    app: _App, flask_session: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(olf_superset, "store_login_token", lambda *_: pytest.fail("no sign-in token to store"))
+    olf_superset.install(app)
+
+    sys.modules["flask_login"].user_logged_in.send(types.SimpleNamespace(id=1))  # type: ignore[attr-defined]
+
+    assert "olf_login_at" not in flask_session
+
+
+def test_the_session_ends_fifteen_minutes_after_login_however_active_it_is(
+    app: _App, flask_session: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    olf_superset.install(app)
+    (expire,) = app.before_request_hooks
+    now = 1_000_000.0
+    monkeypatch.setattr(olf_superset.time, "time", lambda: now)
+    flask_session["olf_login_at"] = now - 14 * 60
+
+    expire()
+    assert "olf_login_at" in flask_session
+
+    flask_session["olf_login_at"] = now - 16 * 60
+    expire()
+    assert flask_session == {}
+
+
+def test_the_sign_in_code_reaches_every_pod_as_a_configmap_and_not_through_the_image() -> None:
+    main = (MODULE / "main.tf").read_text()
+    dockerfile = (ROOT / "images/superset/Dockerfile").read_text()
+
+    assert 'file("${path.module}/olf_superset.py")' in main
+    assert "CUSTOM_SECURITY_MANAGER" not in main
+    assert '"trino==' in dockerfile
+    assert "COPY" not in dockerfile
+    assert not list((ROOT / "images/superset").glob("*.py"))
+
+
+def test_the_data_scope_role_exists_before_a_report_import_grants_into_it() -> None:
+    main = (MODULE / "main.tf").read_text()
+
+    assert '"olf_data_access"' in main
+    assert 'var.oidc == null ? "" : <<-SH' in main
