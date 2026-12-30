@@ -115,6 +115,10 @@ olf infra state init
 olf infra deploy
 ```
 
+Once the cluster answers, the deploy waits up to 10 minutes for every node to be
+`Ready` and schedulable, and stops with the node's name when one is not (see
+[Troubleshooting](#troubleshooting)).
+
 `olf infra state status` shows the bucket, its versioning, whether its ACL is
 still private and which scopes hold a state or a lock. Creating the cluster
 takes most of the time.
@@ -192,6 +196,13 @@ and run destroy again.
 The state bucket survives destroy. Delete it with the operator key when you
 are done, before you delete the service account.
 
+The instance behind a node can outlive the cluster. After the foundation is
+destroyed, `olf` waits up to 5 minutes for the nodes' instances to go, then
+warns with the name, id, status and region of each one still on the project.
+Delete those in the control panel, or with
+`DELETE /cloud/project/<project>/instance/<id>`. It also warns when it could
+not check.
+
 ## Limitations and costs
 
 | Area | Today |
@@ -238,6 +249,7 @@ A test run (deploy, validate, destroy) of slim DEV for one hour cost about
 | `OVHcloud credentials are incomplete` | Export the variables from step 1; the message names the missing ones. |
 | `OVH_ENDPOINT must be ovh-eu` | Unset `OVH_ENDPOINT` or set it to `ovh-eu`. |
 | `OVHcloud did not accept OVH_CLIENT_ID and OVH_CLIENT_SECRET` | The service account is wrong or has no policy on the project in `OVH_CLOUD_PROJECT_SERVICE`. |
+| `OVHcloud nodes are still not schedulable` | The deploy waits up to 10 minutes for every node to be `Ready` without the `node.cloudprovider.kubernetes.io/uninitialized` taint. Delete a named node in the control panel so that the pool replaces it, or run the `kubectl taint` command from the message if OVHcloud calls the node ready. Then deploy again; the cluster bills until you do. |
 | The certificate stays pending | List the challenges with `"$KUBECTL" get challenge -A`. If one is stuck on the HTTP-01 self check, confirm `kube-system/coredns-custom` has the `openlakeforge.include` key and that the names resolve to the LoadBalancer IP from outside. |
 | `olf infra destroy` refuses with non-empty buckets | Run it in a terminal and answer yes, or pass `--empty-buckets`. |
 | Destroy cannot delete the workload users | Add `publicCloudProject:apiovh:user/delete` to the service account's policy, then run destroy again. |

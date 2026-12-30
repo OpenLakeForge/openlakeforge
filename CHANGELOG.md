@@ -15,6 +15,15 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
+## [Unreleased]
+
+### Changed
+
+- On OVHcloud, `olf infra deploy` now waits up to 10 minutes after the foundation for every node to be `Ready` without
+  the `node.cloudprovider.kubernetes.io/uninitialized` taint, and stops with the nodes' names when one is not. After
+  the foundation destroy it warns about any instance of the cluster's nodes that is still on the project. `olf` only
+  reports: it removes no taint and deletes no instance.
+
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in
