@@ -216,7 +216,7 @@ jobs:
             key="${image//-/_}"
             reference="$(cat "artifacts/${image}.digest.txt")"
             pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
-            sed -i -e "/^    ${key}:/d" -e "s|^  images:$|&\n    ${key}: ${pinned}|" release/component-catalog.yaml
+            sed -i -e "/^  images:$/,/^  [^ ]/{/^    ${key}:/d}" -e "s|^  images:$|&\n    ${key}: ${pinned}|" release/component-catalog.yaml
             grep -q "^    ${key}: ${pinned}$" release/component-catalog.yaml
           done
           # Superset is deployed from its Helm values, not from the catalog, so its pin goes there too.

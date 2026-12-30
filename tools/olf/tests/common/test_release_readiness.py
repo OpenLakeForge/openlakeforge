@@ -696,9 +696,11 @@ def test_the_release_pins_every_image_it_builds_where_a_deploy_reads_it(tmp_path
     subprocess.run(["bash", "-c", script], cwd=tmp_path, check=True)
 
     catalog = load_catalog(tmp_path / "release/component-catalog.yaml")
+    expected = load_catalog(ROOT / "release/component-catalog.yaml")
     for image, digest in digests.items():
         pinned = f"ghcr.io/openlakeforge/openlakeforge/{image}:9.9.9@{digest}"
-        assert catalog["components"]["images"][image.replace("-", "_")] == pinned
+        expected["components"]["images"][image.replace("-", "_")] = pinned
+    assert catalog == expected  # nothing else moved: `image_sources` has a `superset` key too
     values = "infra/helm/values/local/superset.yaml"
     before, after = (yaml.safe_load((root / values).read_text()) for root in (ROOT, tmp_path))
     before["image"]["tag"] = f"9.9.9@{digests['superset']}"
