@@ -119,7 +119,9 @@ Use your own provider's name. If that command stops on a network that is still
 in use, remove the resources in it and run it again. The platform's cloud
 resources stay, and you remove them by hand: the message lists those that the
 platform's Terraform state records. On OVHcloud, also remove the buckets and
-users that olf made outside Terraform.
+users that olf made outside Terraform. Load balancers and volumes that the
+cluster itself created are not in that state either and can outlive it and stay
+billed, so check the cloud account for them.
 
 ## A pod does not start
 

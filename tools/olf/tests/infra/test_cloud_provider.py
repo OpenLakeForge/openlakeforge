@@ -634,6 +634,7 @@ def test_a_destroy_with_a_dead_api_names_the_command_and_the_cloud_resources_lef
     assert "scaleway_object_bucket acme-bronze" in message
     assert "scaleway_iam_policy policy-id" in message
     assert "scaleway_iam_api_key at scaleway_iam_api_key.this" in message
+    assert "Load balancers and volumes that the cluster itself created are not in that state" in message
     for hidden in ("secret", "SCWACCESSKEY", "looked-up", "kubernetes_", "random_"):
         assert hidden not in message
     assert not _destroyed(runner)

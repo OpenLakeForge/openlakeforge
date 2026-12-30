@@ -148,6 +148,10 @@ def unreachable_api_error(
         lines.extend(f"  {resource}" for resource in resources)
     else:
         lines.append("The platform's Terraform state records no cloud resources.")
+    lines.append(
+        "Load balancers and volumes that the cluster itself created are not in that state and can outlive it and stay "
+        "billed: check the cloud account for them."
+    )
     if scope == "ovhcloud":
         lines.append("The buckets and users that a Job made are not in that state: check the project for them.")
     return DeploymentPreconditionError("\n".join(lines))
