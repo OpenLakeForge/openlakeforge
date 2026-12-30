@@ -180,6 +180,10 @@ jobs:
 
       - name: "4. Upgrade in place with the current olf"
         working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          # The release builds Superset from this source; the catalog pins an older published image.
+          # Only here: the base release must keep the image it shipped with.
+          BUILD_SUPERSET_IMAGE: "true"
         run: |
           set -euo pipefail
           export PATH="${OLF_HEAD_BIN}:${PATH}"

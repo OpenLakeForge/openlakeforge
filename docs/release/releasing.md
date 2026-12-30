@@ -141,7 +141,8 @@ weekly (Sundays 03:17 UTC) and on demand. Its steps:
 3. `olf infra e2e durability capture --output baseline.json`, with the current
    `olf`.
 4. Upgrade in place: `olf infra deploy` with the current `olf`, in the same
-   project.
+   project. `BUILD_SUPERSET_IMAGE=true` builds Superset from the source under
+   test, as the release does, instead of deploying the older pinned image.
 5. `olf infra e2e durability verify --baseline baseline.json`. It exits
    non-zero for any lost table, run, dashboard, entity or object, fewer rows, a
    changed snapshot id or activation pointer, or an empty search (see
