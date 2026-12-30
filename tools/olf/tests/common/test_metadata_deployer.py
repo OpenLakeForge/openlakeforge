@@ -472,6 +472,9 @@ def test_a_redeploy_removes_only_the_tags_the_bot_added_and_git_no_longer_declar
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     deployer = _deployer(tmp_path, allow_missing_assets=False, progress=_Recorder())
+    model = tmp_path / "gold" / "models" / "order_revenue" / "order_revenue.sql"
+    model.parent.mkdir(parents=True)
+    model.write_text("select 1")
     fake = _serve(deployer, monkeypatch, gold_tables=["order_revenue"])
     deployer.deploy()
     domain = fake.entities["domains"]["sales"]

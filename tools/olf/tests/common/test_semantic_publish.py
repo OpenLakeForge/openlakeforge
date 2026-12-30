@@ -319,7 +319,7 @@ def test_a_metric_without_its_product_in_openmetadata_fails_before_any_write(om:
 def test_a_table_not_crawled_yet_gets_its_lineage_on_a_later_deploy(om: FakeWithMetrics) -> None:
     held = om.entities["tables"].pop(f"{SCHEMA}.fct_order_lines")
     _publisher(om).publish()
-    assert om.edges == []
+    assert om.edges == {}
 
     om.entities["tables"][f"{SCHEMA}.fct_order_lines"] = copy.deepcopy(held)
     _publisher(om).publish()

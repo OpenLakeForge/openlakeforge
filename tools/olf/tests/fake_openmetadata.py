@@ -220,6 +220,9 @@ class FakeOpenMetadata:
                 if "/tags" in op["path"] and "value" in op:
                     labels = op["value"] if isinstance(op["value"], list) else [op["value"]]
                     assert all(set(t) == {"tagFQN", "source", "labelType", "state"} for t in labels), "bad tag label"
+                    op = copy.deepcopy(op)
+                    for label in op["value"] if isinstance(op["value"], list) else [op["value"]]:
+                        label["appliedBy"] = self.user["name"]  # only the labels this patch writes
                 *parents, leaf = op["path"].strip("/").split("/")
                 node: Any = entity
                 for key in parents:
@@ -240,7 +243,6 @@ class FakeOpenMetadata:
                     node[leaf] = copy.deepcopy(op["value"])
             for constraint in entity.get("tableConstraints") or []:
                 constraint["columns"] = sorted(constraint["columns"])  # as 1.13.6 does on update
-            self._stamp(entity)
             by_id = {e["id"]: e for e in self.entities.get("glossaryTerms", {}).values()}
             for relation in entity.get("relatedTerms") or []:
                 # 1.13.6 keeps a relation on both terms and returns the related term's FQN in the reference.
