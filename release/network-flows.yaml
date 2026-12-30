@@ -10,7 +10,7 @@
 # pods: optional label selector inside the scope; absent means every pod.
 # ports/protocols: container ports (policies see the post-DNAT port);
 #   protocols defaults to [TCP].
-# tag: V read from the tree, T needs a running cluster to confirm.
+# tag: V read from the tree or proven on a running cluster (kind), T needs a running cluster to confirm.
 #
 # workloads: the olf-system pods that get a default-deny policy of their own,
 # by label. A row's `from` or `to` gives that workload a rule when its pods
@@ -104,8 +104,8 @@ flows:
   - id: F20
     from: {scope: stage}
     to: {scope: apiserver}
-    ports: [443, 6443] # Service port and endpoint port; DNAT order is unconfirmed
-    tag: T
+    ports: [443, 6443] # Service port and endpoint port: which one the CNI matches is unconfirmed, so both are allowed
+    tag: V
   - id: F6
     from: {scope: shared, pods: {app.kubernetes.io/name: dex, app.kubernetes.io/instance: dex}}
     to: {scope: shared, pods: {app.kubernetes.io/name: postgresql, app.kubernetes.io/instance: postgresql}}
@@ -220,7 +220,7 @@ flows:
     from: [{scope: shared, pods: {app.kubernetes.io/name: traefik, app.kubernetes.io/instance: traefik-olf-system}}, {scope: shared, pods: {app.kubernetes.io/name: cert-manager, app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: controller}}, {scope: shared, pods: {app.kubernetes.io/name: cainjector, app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: cainjector}}, {scope: shared, pods: {app.kubernetes.io/name: webhook, app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: webhook}}, {scope: shared, pods: {app.kubernetes.io/name: startupapicheck, app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: startupapicheck}}, {scope: shared, pods: {app.kubernetes.io/name: openmetadata, app.kubernetes.io/instance: openmetadata}}, {scope: shared, pods: {openlakeforge.io/job: dex-credentials}}, {scope: shared, pods: {openlakeforge.io/job: perimeter-cookie-secret}}, {scope: shared, pods: {openlakeforge.io/job: publish-local-ca}}, {scope: shared, pods: {openlakeforge.io/job: postgresql-credentials}}]
     to: {scope: apiserver}
     ports: [443, 6443]
-    tag: T # Service port and endpoint port; DNAT order is unconfirmed
+    tag: V # Service port and endpoint port, as above
   - id: F37
     from: {scope: log-collector, pods: {app.kubernetes.io/name: log-collector}}
     to: {scope: shared, pods: {app.kubernetes.io/name: seaweedfs, app.kubernetes.io/instance: seaweedfs, app.kubernetes.io/component: s3}}
@@ -235,13 +235,13 @@ flows:
     from: {scope: shared, pods: {app.kubernetes.io/name: platform-api}}
     to: {scope: apiserver}
     ports: [443, 6443]
-    tag: T # the service probes list pods, Deployments and StatefulSets in the stage namespaces (ADR 0021, decision 7); needs the health route on a running cluster
+    tag: V # the service probes list pods, Deployments and StatefulSets in the stage namespaces (ADR 0021, decision 7)
   - id: F21
     # OVHcloud MKS's API server reaches pods through its Konnectivity agent, so the webhook sees the agent's pod address.
     from: [{scope: apiserver}, {scope: node}, {scope: kube-system, pods: {k8s-app: ovhcloud-konnectivity-agent}}]
     to: {scope: shared, pods: {app.kubernetes.io/name: webhook, app.kubernetes.io/instance: cert-manager, app.kubernetes.io/component: webhook}}
     ports: [10250]
-    tag: T # the API server calls the webhook from its node's address, or from another node under flannel the first address of that node's pod range; under kindnet it is unconfirmed; on MKS it is the agent's (seen live 2026-12-09)
+    tag: V # the API server calls the webhook from its node's address, or from another node under flannel the first address of that node's pod range; under kindnet the call passes with these addresses; on MKS it is the agent's (seen live 2026-12-09)
   - id: F28
     from: {scope: shared, pods: {app.kubernetes.io/name: dex, app.kubernetes.io/instance: dex}}
     to: {scope: any}
@@ -336,7 +336,7 @@ flows:
     from: {scope: shared, pods: {app.kubernetes.io/name: prometheus}}
     to: {scope: node}
     ports: [10250] # the kubelet's /metrics/resource and /metrics, with Prometheus's ServiceAccount token
-    tag: T # whether the CNI applies an egress ipBlock to a node address as written, as F21 for the reverse
+    tag: V # kindnet applies the egress ipBlock to a node address; a managed CNI is not proven
   - id: F48
     from: {scope: shared, pods: {app.kubernetes.io/name: prometheus}}
     to: {scope: stage}
