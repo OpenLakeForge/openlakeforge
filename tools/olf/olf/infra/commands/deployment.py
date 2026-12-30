@@ -328,19 +328,20 @@ def status(
     """Print service URLs and pod/service/PVC status for the deployed namespaces."""
     from olf.common.deployment.errors import DeploymentError
 
-    context = _build_context(
-        provider,
-        profile="",
-        stage=stage,
-        cluster_name=cluster_name,
-        kubeconfig_path=kubeconfig_path,
-        project_root=project_root,
-    )
-    engine = _build_engine(context, var_file="")
-    try:
-        report = engine.status()
-    except DeploymentError as exc:
-        raise typer.Exit(code=fail(str(exc))) from exc
+    with _progress_to_stderr(json_output):
+        context = _build_context(
+            provider,
+            profile="",
+            stage=stage,
+            cluster_name=cluster_name,
+            kubeconfig_path=kubeconfig_path,
+            project_root=project_root,
+        )
+        engine = _build_engine(context, var_file="")
+        try:
+            report = engine.status()
+        except DeploymentError as exc:
+            raise typer.Exit(code=fail(str(exc))) from exc
     typer.echo(json.dumps(report.as_dict(), indent=2) if json_output else report.render())
 
 

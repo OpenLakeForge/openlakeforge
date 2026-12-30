@@ -15,6 +15,13 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
+## [Unreleased]
+
+### Fixed
+
+- With `--json`, `olf infra project status`, `project build`, `project revision inspect`, `infra status` and
+  `openmetadata list-domains` print only the JSON document on stdout; progress output goes to stderr.
+
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in

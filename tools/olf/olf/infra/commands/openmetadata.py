@@ -527,15 +527,19 @@ def openmetadata_list_domains(
     json_output: bool = typer.Option(False, "--json", help="Print the domains as JSON."),
 ) -> None:
     """List the domains OpenMetadata exposes, sorted by name. Read-only."""
+    from olf.infra.commands.deployment import _progress_to_stderr
     from olf.infra.commands.runtime import provider_contract_environment
 
-    with provider_contract_environment(
-        provider=provider,
-        profile="",
-        cluster_name=cluster_name,
-        kubeconfig_path=kubeconfig_path,
-        project_root=project_root,
-    ) as contract:
+    with (
+        _progress_to_stderr(json_output),
+        provider_contract_environment(
+            provider=provider,
+            profile="",
+            cluster_name=cluster_name,
+            kubeconfig_path=kubeconfig_path,
+            project_root=project_root,
+        ) as contract,
+    ):
         domains = sorted(list_openmetadata_domains(environ=contract))
     if json_output:
         typer.echo(json.dumps([{"name": name, "displayName": display} for name, display in domains], indent=2))
