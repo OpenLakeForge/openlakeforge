@@ -311,7 +311,7 @@ def test_bootstrap_logs_in_with_the_contract_admin_email_and_the_password_kubect
 
     class Client:
         base_url = "http://om.test"
-        token = "session"
+        token = FakeOpenMetadata.token  # the stored bot token still works
 
         def request(self, method: str, path: str, **_kwargs: object) -> dict[str, str]:
             assert (method, path) == ("GET", "/api/v1/users/name/ingestion-bot")

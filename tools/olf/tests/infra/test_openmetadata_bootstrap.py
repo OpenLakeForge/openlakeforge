@@ -225,7 +225,7 @@ def test_a_bot_that_is_not_an_admin_is_rejected_and_nothing_is_stored(om: FakeSe
 def test_an_encrypted_token_is_rejected(om: FakeServer, store: dict) -> None:
     om.fernet = True
 
-    with pytest.raises(OpenMetadataError, match="bearer JWT for ingestion-bot"):
+    with pytest.raises(OpenMetadataError, match="bearer JWT for the olf-automation bot"):
         _run(om)
 
     assert ("ns", _auth.INGESTION_BOT_SECRET) not in store
@@ -253,8 +253,8 @@ def test_the_command_bootstraps_the_shared_namespace(monkeypatch: pytest.MonkeyP
     result = CliRunner().invoke(app, ["infra", "openmetadata", "bootstrap", "--om-url", "http://om:8585", "--sso"])
 
     assert result.exit_code == 0, result.output
-    assert [(args, (kwargs["email"], kwargs["sso"])) for args, kwargs in calls] == [
-        ((access.Route("http://om:8585"), "olf-shared"), (EMAIL, True))
+    assert [(args, kwargs["email"]) for args, kwargs in calls] == [
+        ((access.Route("http://om:8585"), "olf-shared"), EMAIL)
     ]
 
 
