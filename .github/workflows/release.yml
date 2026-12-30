@@ -206,7 +206,7 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Pin the published images in the payload catalog
+      - name: Pin the published images in the payload
         # The catalog cannot hold the digest of an image built from its own commit, so the release stamps it in here,
         # before the payload is built: `olf infra deploy` then pulls exactly the images this release published.
         if: needs.prepare.outputs.dry_run == 'false'
@@ -216,7 +216,7 @@ jobs:
             key="${image//-/_}"
             reference="$(cat "artifacts/${image}.digest.txt")"
             pinned="${reference%@*}:${{ needs.prepare.outputs.version }}@${reference#*@}"
-            sed -i -e "/^    ${key}:/d" -e "s|^  images:$|&\n    ${key}: ${pinned}|" release/component-catalog.yaml
+            sed -i -e "/^  images:$/,/^  [^ ]/{/^    ${key}:/d}" -e "s|^  images:$|&\n    ${key}: ${pinned}|" release/component-catalog.yaml
             grep -q "^    ${key}: ${pinned}$" release/component-catalog.yaml
           done
 
