@@ -32,6 +32,8 @@ for how a release is cut and verified.
   which files it replaced, so a Spark or Flink `DELETE`, `UPDATE` or `MERGE` that runs at the same time notices them
   instead of leaving rows it should have deleted. A replaced data file is now deleted as soon as no remaining snapshot
   reads it, where it used to stay until the snapshot that removed it expired too.
+- The project-code image bumps `pyarrow` to 26.0.1, which fixes a critical flaw in the Brotli decoder it bundles
+  (CVE-2026-111497).
 
 ### Fixed
 
