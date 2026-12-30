@@ -40,7 +40,8 @@ its descriptor). Each is one incident per scope that notifies on open and on
 resolve (D3). `quality` reads the run's quality manifest through the same reader
 as the health routes; a run with no manifest opens nothing. `stale_output` is
 suppressed while `missed_run` or `run_failed` is open for the same job. Never an alert: a canceled run, a single `unknown` signal (it neither
-opens nor resolves; the exception is below), a `disabled` or absent schedule for `missed_run` and
+opens nor resolves; the SLA exception is below), a `disabled` or absent
+schedule for `missed_run` and
 cadence-derived `stale_output`, resource or rejection-rate thresholds, and
 product `service` signals. What
 opens and resolves each condition, the platform ones of D10 and D11 included:

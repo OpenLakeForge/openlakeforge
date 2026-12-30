@@ -766,7 +766,7 @@ these causes, the incident opens at `warning`, whatever severity the rule sets:
 
 | Summary | Look at |
 | --- | --- |
-| `the sla cannot be judged: evidence_unavailable` | The run history or the availability schedule of the product cannot be evaluated. |
+| `the sla cannot be judged: evidence_unavailable` | The product's availability schedule cannot be evaluated. |
 | `the sla cannot be judged: no_quality_evidence` | No complete quality manifest gives a score for the latest successful run. |
 
 A later breach raises it to the rule's severity (`escalated`), and a `compliant` reading resolves it. A rule with

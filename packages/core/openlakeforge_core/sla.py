@@ -16,7 +16,15 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .descriptors import LakehouseDescriptorError
 
-__all__ = ["MAX_DURATION", "SLA_TIERS", "ProductSla", "duration_minutes", "parse_duration", "parse_sla", "validate_cron"]
+__all__ = [
+    "MAX_DURATION",
+    "SLA_TIERS",
+    "ProductSla",
+    "duration_minutes",
+    "parse_duration",
+    "parse_sla",
+    "validate_cron",
+]
 
 # `DataProduct.sla.tier` in OpenMetadata 1.13.6; any other casing is refused by the server with HTTP 500.
 SLA_TIERS = ("GOLD", "SILVER", "BRONZE", "CUSTOM")
@@ -63,8 +71,10 @@ class ProductSla:
 
 
 def parse_duration(value: str) -> timedelta | None:
-    """The length of an ISO 8601 duration made of weeks, days, hours, minutes and seconds; None when it is not one, is zero or
-    is longer than MAX_DURATION."""
+    """The length of an ISO 8601 duration made of weeks, days, hours, minutes and seconds.
+
+    None when it is not one, is zero or is longer than MAX_DURATION.
+    """
     match = _DURATION.fullmatch(value)
     if not match or not any(match.groupdict().values()) or value.endswith("T"):
         return None
