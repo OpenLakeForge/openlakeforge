@@ -152,7 +152,6 @@ def _binding_digest(deployment: Mapping[str, Any], selected: StageContract, topo
         # Not contract bindings, but the pods read them: without them, changing only an engine would roll out nothing.
         "compute_engine": topology.compute_engine.value,
         "maintenance_engine": topology.maintenance_engine.value,
-        **({"maintenance_settings": topology.maintenance_settings} if topology.maintenance_settings else {}),
         # The size a job of `jobs.yml` starts from (OPENLAKEFORGE_JOB_SIZES); the catalog changes only with the
         # distribution, which already rolls a stage out again.
         "jobs_size": topology.jobs_size.value,
@@ -328,11 +327,6 @@ def _log_archive_manifest(
             },
         },
     }
-
-
-def _maintenance_settings_json(topology: DeploymentTopology) -> str:
-    settings = topology.maintenance_settings
-    return json.dumps(settings, sort_keys=True) if settings else ""
 
 
 def _user_values(
@@ -893,7 +887,8 @@ class _RollbackTarget:
     compute_engine: ComputeEngine = ComputeEngine.TRINO
     # Empty for a release from before the maintenance engine was configurable.
     maintenance_engine: str = ""
-    # Empty when its profile set none.
+    # What olf 0.9.0-beta.1 sent from the profile. Its image does not read `maintenance.yml`: without them, a rollback
+    # would let the weekly run expire snapshots that release promised to keep. Empty for any later release.
     maintenance_settings: str = ""
     # The size catalog it ran with: a jobs.yml entry without a size starts from that release's spec.jobs.size.
     job_sizes: str = ""
@@ -1165,7 +1160,6 @@ def _render_rollout(
                 pull_secret=pull_secret,
                 compute_engine=context.topology.compute_engine,
                 maintenance_engine=context.topology.maintenance_engine.value,
-                maintenance_settings=_maintenance_settings_json(context.topology),
                 job_sizes=job_sizes,
                 node_collector=runs_node_collector(provider),
             ),

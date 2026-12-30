@@ -163,12 +163,13 @@ The Deployment Profile chooses what does the work, with
   variables the dbt profile reads), which owns its stage's catalog.
 
 The job exists on every stage. Its `iceberg_maintenance_weekly` schedule
-(Sundays 04:00 UTC) exists only on `prod` and is `STOPPED`, like the product
-schedules above. Start the job from the Dagster UI, or enable the schedule.
+exists only on `prod` and is `STOPPED`, like the product schedules above. It is
+set for Sundays at 04:00 UTC;
+[`maintenance.yml`](../reference/descriptors.md#maintenanceyml) changes the time
+and keeps the name. Start the job from the Dagster UI, or enable the schedule.
 
-Set the last four keys below for each layer, for every run, in the Deployment Profile:
-[`spec.maintenance.silver` and `spec.maintenance.gold`](../reference/deployment-profile.md#specmaintenancesilver-and-specmaintenancegold).
-Run config wins over the profile for that run, on every layer it maintains.
+Set the last four keys below for each layer, for every run, in the same file.
+Run config wins over it for that run, on every layer it maintains.
 
 | Run config key (`ops.maintain_iceberg.config`) | Default | Meaning |
 | --- | --- | --- |
@@ -179,7 +180,7 @@ Run config wins over the profile for that run, on every layer it maintains.
 | `orphan_delay_days` | `7` | Unreferenced files younger than this are kept, because an in-flight Floe Job or dbt run may have written them. Keep it longer than your longest one. |
 | `compact` | `false` | Rewrite small files first. See [Compaction](#compaction). |
 
-The profile refuses a value below 7 days or 10 snapshots, and run config with one
+`olf check contracts` refuses a value below 7 days or 10 snapshots, and run config with one
 fails the run before it touches a table.
 Floe's retry guard reads the snapshots that recent, and Trino refuses less than 7 days
 (`iceberg.expire-snapshots.min-retention` and
@@ -248,7 +249,7 @@ Gold on Polars.
 
 The full e2e suite (`olf infra e2e run --suite full`) launches the job
 three times through Dagster: `dry_run: true`, then `false`, then `false` again
-with `compact: true` when the engine is Bergman, with the profile's retention. It
+with `compact: true` when the engine is Bergman, with the project's retention. It
 checks that the run used the profile's engine, that every Silver and Gold table has a result and
 no `error`, that a dry run removes no snapshot, that a real run removes only
 those it reports, and that no run changes a row count. A freshly deployed stack
@@ -303,9 +304,11 @@ a new table on every build, and loses the history.
 ### Run maintenance by hand
 
 `olf infra maintenance run` launches the job through Dagster, waits for the
-run and prints one row per table. It works whether or not the weekly schedule
+run and prints one row per table. It works whether or not the schedule
 is enabled; `--stage` defaults to `dev`, and `--layer silver` or `--layer gold`
-limits it to one layer. The job uses the profile's settings for each layer.
+limits it to one layer. The job uses the settings for each layer in the
+[`maintenance.yml`](../reference/descriptors.md#maintenanceyml) of the deployed
+revision.
 
 ```bash
 olf infra maintenance run --dry-run --stage prod

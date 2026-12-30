@@ -26,6 +26,7 @@ from olf.common.contracts_check._governance import (
 )
 from olf.common.contracts_check._hcl import _check_hcl_phase_two_invariants, _check_hcl_structured_contracts
 from olf.common.contracts_check._job_profiles import _check_job_profiles
+from olf.common.contracts_check._maintenance_policy import _check_maintenance_policy
 from olf.common.contracts_check._rendered import (
     _check_floe_contract_structure,
     _check_helm_values_as_data,
@@ -73,6 +74,7 @@ def run_contracts_check(
     report.results.append(_check_semantic_models(root, schema_root=dist_root / "docs" / "schema"))
     report.results.append(_check_alert_policy_conformance(root, schema_root=dist_root / "docs" / "schema"))
     report.results.append(_check_job_profiles(root, distribution_root=dist_root))
+    report.results.append(_check_maintenance_policy(root, schema_root=dist_root / "docs" / "schema"))
     report.results.append(
         _check_deployment_profile_schema_conformance(
             root, schema_root=dist_root / "docs" / "schema", distribution_root=dist_root

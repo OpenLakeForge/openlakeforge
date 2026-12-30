@@ -2186,36 +2186,10 @@ def test_an_unknown_maintenance_setting_is_refused(maintenance: object, tmp_path
     assert _schema_errors(document, tmp_path)
 
 
-def test_each_layer_keeps_only_the_maintenance_settings_the_profile_gives_it(tmp_path) -> None:
-    layers = {"silver": {"compact": True}, "gold": {"older_than_days": 30, "retain_last": 20, "orphan_delay_days": 9}}
-    document = _with_sizes(maintenance={**layers, "engine": "trino"})
+def test_layer_settings_left_in_the_profile_are_refused_with_the_file_they_moved_to(tmp_path) -> None:
+    document = _with_sizes(maintenance={"engine": "trino", "gold": {"older_than_days": 30}})
 
-    topology = resolve_topology(validate_deployment_profile(document))
-
-    assert json.loads(topology.render_json())["maintenance"] == {"engine": "trino", **layers}
-    assert not _schema_errors(document, tmp_path)
-
-
-@pytest.mark.parametrize(
-    ("layer", "settings", "message"),
-    [
-        ("silver", {"older_than_days": 6}, "spec.maintenance.silver.older_than_days must be an integer of at least 7"),
-        ("gold", {"retain_last": 9}, "spec.maintenance.gold.retain_last must be an integer of at least 10"),
-        ("gold", {"orphan_delay_days": 6}, "spec.maintenance.gold.orphan_delay_days must be an integer of at least 7"),
-        ("gold", {"older_than_days": "30"}, "spec.maintenance.gold.older_than_days must be an integer"),
-        ("gold", {"older_than_days": True}, "spec.maintenance.gold.older_than_days must be an integer"),
-        ("gold", {"compact": 1}, "spec.maintenance.gold.compact must be a boolean"),
-        ("gold", {"dry_run": True}, "spec.maintenance.gold: must not contain"),
-        ("gold", 30, "spec.maintenance.gold must be an object"),
-        ("bronze", {}, "spec.maintenance: must not contain"),
-    ],
-)
-def test_a_maintenance_setting_the_job_would_refuse_is_refused_by_name(
-    layer: str, settings: object, message: str, tmp_path
-) -> None:
-    document = _with_sizes(maintenance={layer: settings})
-
-    with pytest.raises(DeploymentProfileError, match=message):
+    with pytest.raises(DeploymentProfileError, match="no longer holds gold: move it.*lakehouse_code/maintenance.yml"):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
 

@@ -93,7 +93,7 @@ spec:
 | `project` | object | no | absent: the public example image | Your project's source repository and image registry. |
 | `query` | object | no | `engine: trino`, `size: small` | What answers SQL, and its default size for every stage. |
 | `compute` | object | no | `engine: trino` | What builds the Gold dbt models, chosen apart from `query`. |
-| `maintenance` | object | no | `engine: bergman`; `trino` on `aws` and `azure` | [What maintains](#specmaintenanceengine) the Silver and Gold tables, and [how](#specmaintenancesilver-and-specmaintenancegold) for each layer. |
+| `maintenance` | object | no | `engine: bergman`; `trino` on `aws` and `azure` | [What maintains](#specmaintenanceengine) the Silver and Gold tables. |
 | `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem) and a `storage_class` for its volumes. |
 | `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#specclusterkubernetes_version) and the [API access list](#specclusterapi_access_cidrs). |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
@@ -539,32 +539,8 @@ spec:
     engine: trino
 ```
 
-### `spec.maintenance.silver` and `spec.maintenance.gold`
-
-How the same job maintains each layer, on every stage. Leave a field out to
-keep its default.
-
-| Field | Default | Smallest | Meaning |
-| --- | --- | --- | --- |
-| `older_than_days` | `7` | `7` | A snapshot expires only when older than this and outside `retain_last`. |
-| `retain_last` | `10` | `10` | The newest snapshots always kept. |
-| `orphan_delay_days` | `7` | `7` | Unreferenced files younger than this are kept. Keep it longer than your longest Floe Job or dbt run. |
-| `compact` | `false` | | [Rewrite small files](../architecture/floe-validation.md#compaction) first. |
-
-```yaml
-spec:
-  maintenance:
-    silver:
-      compact: true
-    gold:
-      older_than_days: 30
-```
-
-Expiring a snapshot ends time travel to it: see
-[what stays readable](../architecture/floe-validation.md#time-travel-after-maintenance).
-After a change, run `olf project deploy` for each stage. The weekly schedule and
-`olf infra maintenance run` then use the new values. Run config given in the
-Dagster UI wins for that run, on every layer it maintains.
+When the job runs, and what it keeps in each layer, are the project's choice:
+[`maintenance.yml`](descriptors.md#maintenanceyml).
 
 ### `spec.query` and `spec.storage`
 
@@ -1197,7 +1173,6 @@ public client and has no Secret.
 | DEV gates the others | `uat` or `prod` is enabled while `dev` is disabled or absent: every promotion sources from DEV. |
 | Storage size is not for managed storage | `spec.storage.size` is set with `type: aws`, `scaleway` or `ovhcloud`: the object store is managed, so there is no volume to size. `storage.adapter: s3` (`aws`) and `s3_compatible` (`scaleway`, `ovhcloud`) are accepted. |
 | Trino maintenance needs a Trino | `spec.maintenance.engine` is `trino` on a stack that [deploys none](#specqueryengine-and-speccomputeengine), or `bergman` on `aws` or `azure`. |
-| Maintenance keeps a minimum | `spec.maintenance.silver` or `gold` sets a field below its [smallest value](#specmaintenancesilver-and-specmaintenancegold), or holds another field. |
 | Region is cloud-only | `spec.provider.region` is set with `type: local`. |
 | Account is for three clouds | `spec.provider.account` is set with any `type` but `scaleway`, `ovhcloud` or `azure`, or holds a key other than `project_id` (`scaleway`), `service` (`ovhcloud`) or `resource_group` and `create_resource_group` (`azure`, where `resource_group` is required). |
 | Tags are for four clouds | `spec.provider.tags` is set with `type: local` or `onprem`, is empty, or holds a key or value outside the [rule above](#cloud-tags), or a value that is not a string. |

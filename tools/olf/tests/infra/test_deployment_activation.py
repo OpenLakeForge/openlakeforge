@@ -645,27 +645,6 @@ def test_changing_only_an_engine_rolls_the_stage_out_again(
     assert len(harness.helm.rollouts) == 2 and engine() == after.value
 
 
-def test_the_pods_get_the_maintenance_settings_of_the_profile_and_new_ones_roll_them_out(
-    harness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def settings() -> list[dict]:
-        env = harness.helm.rollouts[-1][1]["deployments"][0]["env"]
-        return [json.loads(entry["value"]) for entry in env if entry["name"] == "OPENLAKEFORGE_MAINTENANCE_SETTINGS"]
-
-    harness.deploy("dev")
-    assert settings() == []
-    local = DeploymentContext.local
-    chosen = {"gold": {"older_than_days": 30}}
-
-    def with_settings(**kwargs) -> DeploymentContext:
-        return local(**{**kwargs, "topology": replace(kwargs["topology"], maintenance_settings=chosen)})
-
-    monkeypatch.setattr(DeploymentContext, "local", with_settings)
-    harness.deploy("dev")
-
-    assert len(harness.helm.rollouts) == 2 and settings() == [chosen]
-
-
 def test_the_pods_get_the_size_catalog_and_a_new_stage_size_rolls_them_out_again(
     harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -775,24 +754,26 @@ def test_a_rollback_restores_the_job_sizes_the_previous_release_ran(harness, mon
     assert catalog()["default"] == "small"
 
 
-def test_a_rollback_restores_the_maintenance_settings_the_previous_release_ran(
+def test_a_rollback_restores_the_maintenance_settings_an_older_olf_sent(
     harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Else a failed deploy could leave the weekly run expiring snapshots the running profile promises to keep."""
+    """Else a failed upgrade could leave the weekly run expiring snapshots the older profile promised to keep."""
+
+    def settings() -> list[dict]:
+        env = harness.helm.installed["olf-dev"]["deployments"][0]["env"]
+        return [entry for entry in env if entry["name"] == "OPENLAKEFORGE_MAINTENANCE_SETTINGS"]
+
+    harness.deploy("dev")
+    assert settings() == []
+    sent = {"name": "OPENLAKEFORGE_MAINTENANCE_SETTINGS", "value": '{"gold": {"older_than_days": 30}}'}
+    for deployment in harness.helm.installed["olf-dev"]["deployments"]:
+        deployment["env"].append(sent)
     local = DeploymentContext.local
-
-    def deploy_keeping(days: int) -> None:
-        settings = {"gold": {"older_than_days": days}}
-        monkeypatch.setattr(
-            DeploymentContext,
-            "local",
-            lambda **kwargs: local(
-                **{**kwargs, "topology": replace(kwargs["topology"], maintenance_settings=settings)}
-            ),
-        )
-        harness.deploy("dev")
-
-    deploy_keeping(30)
+    monkeypatch.setattr(
+        DeploymentContext,
+        "local",
+        lambda **kwargs: local(**{**kwargs, "topology": replace(kwargs["topology"], jobs_size=Size.MEDIUM)}),
+    )
     monkeypatch.setattr(
         activation_module,
         "commit_active",
@@ -800,10 +781,9 @@ def test_a_rollback_restores_the_maintenance_settings_the_previous_release_ran(
     )
 
     with pytest.raises(project_activation.ProjectActivationError):
-        deploy_keeping(7)
+        harness.deploy("dev")
 
-    env = harness.helm.installed["olf-dev"]["deployments"][0]["env"]
-    assert {"name": "OPENLAKEFORGE_MAINTENANCE_SETTINGS", "value": '{"gold": {"older_than_days": 30}}'} in env
+    assert settings() == [sent]
 
 
 def test_the_same_revision_on_a_newer_distribution_is_rolled_out_again(
@@ -1210,7 +1190,7 @@ _RUNTIME_NAMES_SET_ELSEWHERE = {
     "OPENLAKEFORGE_STAGE": "activation",
     "OPENLAKEFORGE_COMPUTE_ENGINE": "activation",
     "OPENLAKEFORGE_MAINTENANCE_ENGINE": "activation",
-    "OPENLAKEFORGE_MAINTENANCE_SETTINGS": "activation",
+    "OPENLAKEFORGE_MAINTENANCE_SETTINGS": "activation of olf 0.9.0-beta.1, and a rollback to it",
     "OPENLAKEFORGE_JOB_SIZES": "activation",
     "OPENLAKEFORGE_STORAGE_CREDENTIALS_MODE": "activation",
     # openlakeforge_runtime.k8s_log_archive runs in its own CronJob (`_archive_env`).
