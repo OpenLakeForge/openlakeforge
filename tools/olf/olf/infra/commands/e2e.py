@@ -223,7 +223,7 @@ def _run_durability(action: str, path: str, *, stage: str, profile_file: str, pr
         stage=stage,
         profile_file=profile_file,
         project_root=project_root,
-        providers=("local", "scaleway", "ovhcloud"),
+        providers=("local", "onprem", "scaleway", "ovhcloud"),
     )
 
 

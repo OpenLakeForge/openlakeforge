@@ -11,14 +11,15 @@ Each stage's suite probes every other enabled stage, so the suites of
 an N-stage deployment together cover every ordered pair of stages. Each suite
 records what it found in `.tmp/e2e-evidence/stage-isolation-<namespace>.json`.
 
-Local-only today: local is the only stage-aware root with more than one
-stage actually provisioned in this repository's verification profile. A
-deployment with only one enabled stage has nothing to isolate against, so
-this module skips cleanly rather than failing.
+It runs on the local platform root (`local` and `onprem`). On your own S3
+store every stage uses one key, so the storage key probes are recorded as
+skipped. A deployment with only one enabled stage has nothing to isolate
+against, so this module skips cleanly rather than failing.
 """
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import itertools
 import json
@@ -31,6 +32,7 @@ from openlakeforge_services.base import ServiceClientError
 from olf.common import config, log
 from olf.infra import k8s, trino
 from olf.infra.dagster import DAGSTER_WEBSERVER_SERVICE_NAME
+from olf.infra.e2e._artifacts import external_store, external_store_client
 from olf.infra.e2e._shell import ENVIRONMENTS, E2EConfig, E2EError, load_provider_contracts_or_raise
 from olf.infra.e2e._trino import (
     PROBE_SCHEMA,
@@ -387,25 +389,43 @@ def stage_bucket_items(
     environ: Mapping[str, str] | None = None,
 ) -> dict[str, Mapping[str, Any]]:
     """`<bucket>/<key>` -> the S3 listing entry (`ETag`, `Size`, ...) of every object `stage_bucket_objects` covers."""
-    from botocore.exceptions import BotoCoreError, ClientError
+    with _platform_s3_client(provider_contracts, namespace=namespace, environ=environ) as client:
+        return _list_stage(client, provider_contracts, stage, layers)
 
+
+@contextlib.contextmanager
+def _platform_s3_client(
+    provider_contracts: dict[str, Any], *, namespace: str, environ: Mapping[str, str] | None
+) -> Iterator[Any]:
+    """A client with the platform's S3 identity, which reads every stage's buckets."""
+    if storage := external_store(provider_contracts):
+        with external_store_client(provider_contracts, storage, namespace=namespace, environ=environ) as client:
+            yield client
+        return
     identity = _s3_identity(namespace, "seaweedfs-s3-creds", environ=environ)
     if identity is None:
         raise E2EError(f"no-copy probe: seaweedfs-s3-creds not found in {namespace}.")
     log_prefix = config.env("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", "/tmp/openlakeforge", environ=environ)
-    objects: dict[str, Mapping[str, Any]] = {}
     with k8s.port_forward(
         "seaweedfs-s3", 8333, namespace, log_path=f"{log_prefix}-isolation-s3-admin.log", environ=environ
     ) as port:
         region = config.env("OPENLAKEFORGE_STORAGE_REGION", "us-east-1", environ=environ)
-        client = _s3_client(*identity, local_port=port, region=region)
-        for layer in layers:
-            bucket = _stage_bucket(provider_contracts, stage, layer)
-            try:
-                for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
-                    objects.update({f"{bucket}/{item['Key']}": item for item in page.get("Contents", [])})
-            except (BotoCoreError, ClientError) as exc:
-                raise E2EError(f"could not list {stage}'s {layer} bucket {bucket!r}: {exc}") from exc
+        yield _s3_client(*identity, local_port=port, region=region)
+
+
+def _list_stage(
+    client: Any, provider_contracts: dict[str, Any], stage: str, layers: tuple[str, ...]
+) -> dict[str, Mapping[str, Any]]:
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    objects: dict[str, Mapping[str, Any]] = {}
+    for layer in layers:
+        bucket = _stage_bucket(provider_contracts, stage, layer)
+        try:
+            for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket):
+                objects.update({f"{bucket}/{item['Key']}": item for item in page.get("Contents", [])})
+        except (BotoCoreError, ClientError) as exc:
+            raise E2EError(f"could not list {stage}'s {layer} bucket {bucket!r}: {exc}") from exc
     return objects
 
 
@@ -625,6 +645,38 @@ def _retain_report(cfg: E2EConfig, report: IsolationReport) -> None:
     log.info("STAGE_ISOLATION_JSON " + json.dumps(record, sort_keys=True))
 
 
+def _probe_storage_keys(
+    cfg: E2EConfig, provider_contracts: dict[str, Any], report: IsolationReport, others: list[str]
+) -> None:
+    """What each of SeaweedFS's per-stage keys may not reach in another stage."""
+    this_stage = report.stage
+    identity = _s3_identity(cfg.namespace, f"seaweedfs-{this_stage}-s3-creds", environ=cfg.environ)
+    if identity is None:
+        raise E2EError(f"stage isolation probe: seaweedfs-{this_stage}-s3-creds not found in {cfg.namespace}.")
+    region = config.env("OPENLAKEFORGE_STORAGE_REGION", "us-east-1", environ=cfg.environ)
+    ops_bucket = config.env("OPENLAKEFORGE_OPS_BUCKET_NAME", "openlakeforge-ops", environ=cfg.environ)
+    log_prefix = config.env("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", "/tmp/openlakeforge", environ=cfg.environ)
+    with k8s.port_forward(
+        "seaweedfs-s3",
+        8333,
+        cfg.shared_namespace or "olf-system",
+        log_path=f"{log_prefix}-isolation-s3.log",
+        environ=cfg.environ,
+    ) as local_port:
+        client = _s3_client(*identity, local_port=local_port, region=region)
+        for other in others:
+            report.run(
+                other,
+                "object-storage",
+                functools.partial(_check_object_storage, client, provider_contracts, ops_bucket, this_stage, other),
+            )
+            report.run(
+                other,
+                "quality-state",
+                functools.partial(_check_quality_state, cfg, local_port, region, ops_bucket, this_stage, other),
+            )
+
+
 def _probe_every_other_stage(
     cfg: E2EConfig, provider_contracts: dict[str, Any], report: IsolationReport, others: list[str]
 ) -> None:
@@ -660,31 +712,14 @@ def _probe_every_other_stage(
             other, "polaris-catalog", functools.partial(check_keyless_trino, cfg, provider_contracts, this_stage, other)
         )
 
-    identity = _s3_identity(cfg.namespace, f"seaweedfs-{this_stage}-s3-creds", environ=cfg.environ)
-    if identity is None:
-        raise E2EError(f"stage isolation probe: seaweedfs-{this_stage}-s3-creds not found in {cfg.namespace}.")
-    region = config.env("OPENLAKEFORGE_STORAGE_REGION", "us-east-1", environ=cfg.environ)
-    ops_bucket = config.env("OPENLAKEFORGE_OPS_BUCKET_NAME", "openlakeforge-ops", environ=cfg.environ)
-    log_prefix = config.env("OPENLAKEFORGE_PORT_FORWARD_LOG_PREFIX", "/tmp/openlakeforge", environ=cfg.environ)
-    with k8s.port_forward(
-        "seaweedfs-s3",
-        8333,
-        cfg.shared_namespace or "olf-system",
-        log_path=f"{log_prefix}-isolation-s3.log",
-        environ=cfg.environ,
-    ) as local_port:
-        client = _s3_client(*identity, local_port=local_port, region=region)
+    if external_store(provider_contracts):
+        reason = "every stage uses one key on your own S3 store"
+        log.info(f"Storage isolation between stages is not checked: {reason}.")
         for other in others:
-            report.run(
-                other,
-                "object-storage",
-                functools.partial(_check_object_storage, client, provider_contracts, ops_bucket, this_stage, other),
-            )
-            report.run(
-                other,
-                "quality-state",
-                functools.partial(_check_quality_state, cfg, local_port, region, ops_bucket, this_stage, other),
-            )
+            for probe in ("object-storage", "quality-state"):
+                report.run(other, probe, lambda: NotCompared("skipped", reason))
+    else:
+        _probe_storage_keys(cfg, provider_contracts, report, others)
 
     for other in others:
         report.run(
@@ -698,9 +733,9 @@ def _probe_every_other_stage(
 def check_stage_isolation(cfg: E2EConfig) -> None:
     """Prove this stage's identities cannot read or write any other enabled stage's Trino catalog, Polaris
     catalog, lakehouse buckets, ops-bucket activation prefix, quality state or Dagster run store -- and, as a
-    positive control, that they still reach their own. Every pair is probed before the first failure is raised,
-    and the report is written either way."""
-    if not ENVIRONMENTS[cfg.env].kind_drills:
+    positive control, that they still reach their own. On your own S3 store the storage keys are not checked. Every
+    pair is probed before the first failure is raised, and the report is written either way."""
+    if not ENVIRONMENTS[cfg.env].local_stack:
         log.info(f"Skipping stage isolation probe: not yet wired for {cfg.env}.")
         return
     provider_contracts = load_provider_contracts_or_raise(cfg)

@@ -259,7 +259,7 @@ def test_an_upgrade_that_activates_a_new_revision_loses_nothing() -> None:
     assert durability.verify(baseline, after) == []
 
 
-@pytest.mark.parametrize(("env", "via"), [("local", "port-forward"), ("scaleway", "direct"), ("ovhcloud", "direct")])
+@pytest.mark.parametrize(("env", "via"), [("local", "port-forward"), ("onprem", "port-forward"), ("scaleway", "direct"), ("ovhcloud", "direct")])
 def test_a_managed_store_is_listed_at_its_endpoint(monkeypatch: pytest.MonkeyPatch, env: str, via: str) -> None:
     opened: list[tuple[str, str]] = []
 
@@ -275,10 +275,10 @@ def test_a_managed_store_is_listed_at_its_endpoint(monkeypatch: pytest.MonkeyPat
         opened.append((transport, bucket))
         yield Store()
 
-    contracts = {
-        "stages": {"dev": {"storage": {layer: {"bucket_name": layer} for layer in durability.LAYERS}}},
-        "shared": {"ops_storage": {"bucket_name": "ops"}},
-    }
+    storage: dict[str, Any] = {layer: {"bucket_name": layer} for layer in durability.LAYERS}
+    if env == "onprem":
+        storage |= {"endpoint": "http://seaweedfs-s3.olf-system:8333", "s3_service_name": "seaweedfs-s3"}
+    contracts = {"stages": {"dev": {"storage": storage}}, "shared": {"ops_storage": {"bucket_name": "ops"}}}
     monkeypatch.setattr(durability, "artifact_storage_client", fake_client)
     monkeypatch.setattr(durability, "load_provider_contracts_or_raise", lambda _cfg: contracts)
     cfg: Any = SimpleNamespace(env=env, environ={})
@@ -335,3 +335,29 @@ def test_a_baseline_taken_with_trino_verifies_without_it(monkeypatch: pytest.Mon
 
     assert set(with_trino) == {f"{schema}.t" for schema in silver | gold}
     assert durability._tables(cfg({"coordinator": "none"})) == with_trino
+
+
+def test_your_own_store_is_listed_with_the_key_in_the_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Store:
+        def get_paginator(self, _name: str) -> Store:
+            return self
+
+        def paginate(self, *, Bucket: str) -> list[dict[str, Any]]:  # noqa: N803
+            return [{"Contents": [{"Key": "a", "Size": 1}]}]
+
+    @contextmanager
+    def cluster_key_client(_cfg: Any) -> Iterator[tuple[Store, str]]:
+        yield Store(), "ops"
+
+    def needs_an_exported_key(*_a: Any, **_kw: Any) -> Any:
+        raise AssertionError("the operator's environment or a SeaweedFS service was used")
+
+    storage: dict[str, Any] = {layer: {"bucket_name": layer} for layer in durability.LAYERS}
+    storage["endpoint"] = "https://s3.customer.test"
+    contracts = {"stages": {"dev": {"storage": storage}}, "shared": {"ops_storage": {"bucket_name": "ops"}}}
+    monkeypatch.setattr(durability, "load_provider_contracts_or_raise", lambda _cfg: contracts)
+    monkeypatch.setattr(durability, "ops_bucket_client", cluster_key_client)
+    monkeypatch.setattr(durability, "artifact_storage_client", needs_an_exported_key)
+    cfg: Any = SimpleNamespace(env="onprem", environ={})
+
+    assert durability._objects(cfg, "dev") == {"bronze/a": 1, "silver/a": 1, "gold/a": 1, "ops/a": 1}

@@ -15,6 +15,14 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
+## [Unreleased]
+
+### Added
+
+- `olf infra e2e durability capture` and `verify` accept an on-prem profile, with SeaweedFS or your own S3 store. The
+  stage isolation probe of `olf infra e2e run` now runs on `onprem` too; on your own S3 store it does not check
+  storage isolation, because every stage uses one key.
+
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in
