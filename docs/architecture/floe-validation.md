@@ -215,9 +215,9 @@ expires.
 
 Trino's `optimize` rewrites the files below 100 MB and reports nothing about it.
 Bergman rewrites a partition when at least 5 files and 30 % of its files are
-small, or when 10 % of its rows are deleted, and leaves it alone until its newest
-file is an hour old. A table it had something to rewrite in has a `compaction`
-result, explained by `detail`:
+small, or when 10 % of its rows are deleted, however recently it was written. A
+table it had something to rewrite in has a `compaction` result, explained by
+`detail`:
 
 - `due`: a dry run would have rewritten it.
 - `succeeded`: with `data_files_read` and `data_files_written`.
@@ -225,6 +225,11 @@ result, explained by `detail`:
 - `refused`: Bergman cannot rewrite this table safely and left it as it was. For
   example, it writes only Parquet, and would misread files with nested columns
   imported through PyIceberg's `add_files`.
+
+A load and a compaction of the same table can overlap. When the compaction
+commits first, Floe repeats its merge on the new files. A Trino `MERGE` fails with
+`Cannot commit, missing data files` and changes nothing, so the product run fails;
+run it again. Prefer a time when few products run.
 
 A compaction killed midway can leave unfinished multipart uploads. olf removes them
 after 7 days on `local`, `onprem` with SeaweedFS, `scaleway`, `ovhcloud` and `aws`; on
@@ -256,13 +261,13 @@ those it reports, and that no run changes a row count. A freshly deployed stack
 has no snapshot older than 7 days, so there the real run proves that the job
 runs with the stage's credentials and leaves the tables intact, not that
 anything is deleted. The rerun must leave every table as the first real run
-left it.
+left it, apart from those it reports as compacted.
 
 Without a cluster,
 [`test_iceberg_maintenance_bergman.py`](../../tools/olf/tests/runtime/test_iceberg_maintenance_bergman.py)
 runs the Bergman the image pins over simulated weeks of local tables, and shows what the live run cannot: storage
 stops growing, the manifests of a table replaced as dbt-polars does stay under 16, an interrupted write is removed
-only after 7 days, and a slow write still commits. The `trino`
+only after 7 days, a slow write still commits, and a table written a moment ago is compacted. The `trino`
 engine has no such test.
 
 ### Time travel after maintenance

@@ -248,6 +248,26 @@ def test_the_rerun_also_compacts_with_bergman(monkeypatch: pytest.MonkeyPatch, t
     ]
 
 
+@pytest.mark.parametrize(("rows", "ok"), [(5, True), (4, False)])
+def test_the_rerun_may_compact_a_table_but_not_change_its_rows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, rows: int, ok: bool
+) -> None:
+    stack = _FakeStack(engine="bergman")
+    _install(monkeypatch, stack)
+
+    def run_output_metadata(client: object, run_id: str) -> dict[str, Any]:
+        metadata = stack.run_output_metadata(client, run_id)
+        if run_id == "run-3":
+            stack.silver[next(iter(stack.silver))] = (3, rows)
+            metadata["results"][0]["compaction"] = "succeeded"
+        return metadata
+
+    monkeypatch.setattr(maintenance, "run_output_metadata", run_output_metadata)
+
+    with contextlib.nullcontext() if ok else pytest.raises(E2EError, match="changed row counts"):
+        _maintenance.check_iceberg_maintenance(_cfg(tmp_path, "bergman"))
+
+
 def test_maintenance_fails_when_the_job_uses_another_engine_than_the_profile(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
