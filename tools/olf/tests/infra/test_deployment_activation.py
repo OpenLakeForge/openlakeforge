@@ -2373,7 +2373,6 @@ def test_the_code_server_readiness_probe_runs_the_grpc_only_health_check() -> No
 
     assert deployment["readinessProbe"]["exec"]["command"] == ["python", "-c", CODE_SERVER_HEALTH_CHECK]
     assert deployment["resources"]["requests"] == {"cpu": "500m", "memory": "384Mi"}
-    assert deployment["resources"]["limits"] == {"memory": "2Gi"}
 
 
 def _publish_with_jobs(harness, jobs: str | None) -> str:

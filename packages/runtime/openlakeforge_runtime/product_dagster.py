@@ -396,7 +396,7 @@ def _job_sizes() -> dict[str, JobSize]:
 def _job_size(job: str) -> JobSize | None:
     """The job's size from `jobs.yml`, else the stage's `spec.jobs.size`.
 
-    An unsized run pod would take the code server's resources (`includeConfigInLaunchedRuns`)."""
+    An unsized run pod would take the code server's request (`includeConfigInLaunchedRuns`)."""
     catalog = _size_catalog()
     return _job_sizes().get(job) or (catalog.sizes[catalog.default] if catalog else None)
 
