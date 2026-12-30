@@ -951,3 +951,24 @@ def test_a_mutation_is_not_sent_again_when_the_relaunch_fails(tmp_path: Path, er
         dagster.graphql_over(forward.route)("mutation { launchPipelineExecution }", None)
 
     assert len(forward.sent) == 1
+
+
+def test_graphql_transport_never_sends_a_mutation_on_a_used_connection() -> None:
+    from olf.infra import access
+
+    class StaleOnReuse:
+        used = False
+
+        def post(self, *_args: object, **_kwargs: object) -> Any:
+            if self.used:
+                raise _RESET
+            self.used = True
+            return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"data": {"ok": True}})
+
+    route = access.Route("http://127.0.0.1:13000")
+    object.__setattr__(route, "session", StaleOnReuse)
+    send = dagster.graphql_over(route)
+
+    send("{ ok }", None)
+
+    assert send("mutation { startSchedule }", None) == {"data": {"ok": True}}
