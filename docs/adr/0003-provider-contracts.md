@@ -69,12 +69,12 @@ over the local, AWS and Azure fixtures, and `olf check contracts` over the
 Terraform surface.
 
 **D9. Query isolation follows the stage where Trino is per stage.** The local
-root runs one Trino per stage (ADR 0019 D8): each stage carries its own
-query endpoint, and `shared.query` names the selected stage's. On AWS and
+and s3-cloud roots run one Trino per stage (ADR 0019 D8): each stage carries its
+own query endpoint, and `shared.query` names the selected stage's. On AWS and
 Azure, query connectivity is a deliberate exception to stage isolation:
 `shared.query` is one service used by every enabled stage, isolated by
 catalog rather than by endpoint. Enforced by: `stage_query_endpoints` in
-`infra/terraform/environments/local/contracts.tf` and the v3 parser's
+`infra/terraform/environments/{local,s3-cloud}/contracts.tf` and the v3 parser's
 query-reference rule.
 
 **D10. `query.catalog_name` is the Trino catalog name and equals
@@ -118,5 +118,6 @@ by: the v3 parser; the field rules are in
 - 2026-11-06 (#114): D7: the v2 reader is removed; the v2 export to runtimes
   stays.
 - 2026-11-22 (#1385): D9: the local root runs one Trino per stage.
+- 2026-12-30 (#2214): D9: so does the s3-cloud root.
 - 2026-12-23 (#2094): D7: the v2 export is gone; `olf` reads the typed v3 stage
   directly.

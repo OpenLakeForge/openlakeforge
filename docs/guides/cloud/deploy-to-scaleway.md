@@ -139,6 +139,11 @@ export KUBECONFIG=~/.openlakeforge/state/scaleway/kubeconfig.yaml
 "$KUBECTL" -n kube-system rollout restart deployment coredns
 ```
 
+Every stage has its own Trino. A deployment made with one shared Trino moves on
+the next `olf infra deploy`: queries stop while it runs, and the Trino host
+changes from `trino.<base_domain>` to `trino-<stage>.<base_domain>`, which needs
+its own DNS record if you have no `*.<base_domain>` record.
+
 ## 5. Open and validate the platform
 
 With forwarded access, port-forward the services and stop with Ctrl-C:

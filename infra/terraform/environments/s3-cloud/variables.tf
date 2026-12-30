@@ -395,8 +395,8 @@ variable "stage_source_egress_ports" {
 }
 
 variable "query_sizing" {
-  description = "The shared Trino's capacity: the largest enabled stage's query.size, rendered by olf from release/query-sizes.yaml. Null deploys the base values file unchanged."
-  type = object({
+  description = "Stage -> that stage's Trino capacity (spec.query.size, or its stages.<stage>.query.size), rendered by olf from release/query-sizes.yaml. A stage without an entry deploys the base values file unchanged."
+  type = map(object({
     size                    = string
     workers                 = number
     max_concurrent_runs     = number
@@ -416,8 +416,8 @@ variable "query_sizing" {
       memory_request = string
       memory_limit   = string
     }))
-  })
-  default = null
+  }))
+  default = {}
 }
 
 variable "job_sizing" {

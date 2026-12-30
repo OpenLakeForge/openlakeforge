@@ -64,8 +64,8 @@ def cluster(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
                 reached = route.url
         seen["retired"] = (namespace, tuple(stage_namespaces), reached)
 
-    def revoke_crawl(shared: str, revoked: Any, *, ungoverned_stages: Any, **_: Any) -> None:
-        seen["crawl_revoked"] = (shared, tuple(revoked), tuple(ungoverned_stages))
+    def revoke_crawl(shared: str, revoked: Any, *, stale_stages: Any, **_: Any) -> None:
+        seen["crawl_revoked"] = (shared, tuple(revoked), tuple(stale_stages))
 
     def bootstrap_polaris(contracts: ProviderContracts, *, environ: Any, trino_timeout: str) -> None:
         seen["calls"].append("polaris")

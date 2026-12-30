@@ -15,9 +15,9 @@ the token each caller sends.
 
 ## Decision
 
-**D1. No workload authentication.** The local root's coordinators serve plain
-HTTP on 8080 only. Every caller sends its own Polaris token as the `token`
-extra credential (dbt and Gold maintenance, `olf infra query` and `olf infra
+**D1. No workload authentication.** The coordinators of the local and s3-cloud
+roots serve plain HTTP on 8080 only. Every caller sends its own Polaris token as
+the `token` extra credential (dbt and Gold maintenance, `olf infra query` and `olf infra
 e2e run`, `olf query` and the platform API, Superset per user, the
 OpenMetadata crawl). The user Trino records is a claim: it labels the query
 and never changes what Polaris allows (#964). Enforced by:

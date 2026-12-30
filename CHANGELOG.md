@@ -25,6 +25,11 @@ for how a release is cut and verified.
 
 ### Changed
 
+- **Breaking:** on Scaleway and OVHcloud every enabled stage has its own Trino, in its own namespace, at its own
+  `query.size`, holding only its own stage's Polaris credential and storage key. Migration: run `olf infra deploy`;
+  Trino keeps no state, but queries stop while it replaces the shared one. The host changes from
+  `trino.<base_domain>` to `trino-<stage>.<base_domain>`, which needs a DNS record when the domain has no wildcard.
+  The copies of the stages' storage Secrets in `olf-system` stay behind, unused; you may delete them.
 - **Breaking:** `spec.maintenance.silver` and `spec.maintenance.gold` move from the Deployment Profile to
   `lakehouse_code/maintenance.yml`, next to the schedule. The fields, defaults and smallest values stay the same, and
   olf refuses a profile that still has them. `spec.maintenance.engine` stays in the profile.

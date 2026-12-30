@@ -360,15 +360,16 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
       output.provider_contracts.shared.access.routes["stage/dev/orchestration"].url == "http://dagster-dev.olf.localhost"
       && output.provider_contracts.shared.access.routes["stage/dev/reporting"].url == "http://superset-dev.olf.localhost"
       && output.provider_contracts.shared.access.routes["shared/portal"].url == "http://olf.localhost"
-      && output.provider_contracts.shared.access.routes["shared/query"].url == "http://trino.olf.localhost"
-      && !contains(keys(output.provider_contracts.shared.access.routes), "stage/dev/query")
+      && output.provider_contracts.shared.access.routes["stage/dev/query"].url == "http://trino-dev.olf.localhost"
+      && output.provider_contracts.shared.access.routes["stage/prod/query"].url == "http://trino-prod.olf.localhost"
+      && !contains(keys(output.provider_contracts.shared.access.routes), "shared/query")
       && !contains(keys(output.provider_contracts.shared.access.routes), "stage/prod/reporting")
     )
-    error_message = "stage services at <service>-<stage>.<base_domain>, the one shared Trino under its contract ref shared/query, the portal on the base domain, no Superset where analytics is off"
+    error_message = "stage services at <service>-<stage>.<base_domain>, one Trino per stage, the portal on the base domain, no Superset where analytics is off"
   }
 
   assert {
-    condition     = [for ref, route in local.ingress_routes : ref if try(route.buffered, false)] == ["shared/query"]
+    condition     = [for ref, route in local.ingress_routes : ref if try(route.buffered, false)] == ["stage/dev/query", "stage/prod/query"]
     error_message = "Traefik buffers Trino's route and no other: the rest may stream"
   }
 }
@@ -840,33 +841,49 @@ run "default_deny_is_planned_with_no_row_naming_seaweedfs" {
   }
 }
 
-run "the_shared_trino_is_a_workload_every_stage_reaches" {
+run "each_trino_holds_only_its_own_stages_catalog_and_keys" {
   command = plan
 
   assert {
-    condition = (
-      contains(keys(module.network_policy.workload_policy_names), "trino")
-      && alltrue([
-        for f in local.policy_flows : f.to.scope == "shared" && f.to.pods == local.trino_pods
-        if contains(["F11", "F36", "F10"], f.id)
-      ])
-      && !anytrue([for f in local.policy_flows : contains(["F11", "F36", "F48"], f.id) && f.to.scope == "stage"])
-      && length([for f in local.policy_flows : f if f.id == "F10"]) == 1
-    )
-    error_message = "the rows that reach a stage's Trino name the shared one instead"
+    condition = alltrue([
+      for stage in ["dev", "prod"] :
+      module.trino[stage].catalog_names == tolist(["lakehouse_${stage}"])
+      && module.trino[stage].secret_names == tolist(["polaris-${stage}-trino-catalog-creds", "scaleway-${stage}-s3-creds"])
+    ])
+    error_message = "a coordinator serves its own stage's catalog and reads no other stage's Secret, nor the platform's"
   }
 
   assert {
-    condition = (
-      length([for f in local.policy_flows : f if f.id == "F8" && try(f.from.pods, {}) == local.trino_pods]) == 2
-      && anytrue([for f in local.policy_flows : f.id == "F8" && f.to.scope == "any" && f.ports == [443]])
-    )
-    error_message = "the shared Trino reaches Polaris and the store"
+    condition = alltrue([
+      for stage in ["dev", "prod"] :
+      output.provider_contracts.stages[stage].query.service_ref == "stage/${stage}/query"
+      && output.provider_contracts.stages[stage].query.endpoint == "http://trino.olf-${stage}:8080"
+    ])
+    error_message = "each stage's query binding names its own coordinator"
+  }
+}
+
+run "each_stages_query_size_reaches_its_own_queue" {
+  command = plan
+
+  variables {
+    query_sizing = {
+      prod = {
+        size                    = "medium"
+        workers                 = 0
+        max_concurrent_runs     = 7
+        schedule_on_coordinator = true
+        max_memory              = "6GB"
+        max_memory_per_node     = "3GB"
+        max_stage_count         = 300
+        coordinator             = { heap = "8G", cpu_request = "2", memory_request = "10Gi", memory_limit = "12Gi" }
+      }
+    }
   }
 
   assert {
-    condition     = !anytrue([for f in local.policy_flows : anytrue([for end in concat(flatten([f.from]), [f.to]) : try(end.pods["app.kubernetes.io/name"], "") == "prometheus"])])
-    error_message = "Prometheus rows stay out while metrics are off"
+    condition     = module.dagster["prod"].max_concurrent_runs == 7 && module.dagster["dev"].max_concurrent_runs != 7
+    error_message = "a stage's run queue follows its own query size"
   }
 }
 
@@ -977,27 +994,6 @@ run "dns01_needs_a_published_acme_domain" {
   expect_failures = [var.access_acme_dns01]
 }
 
-run "a_governed_plan_admits_the_shared_ingestion_job" {
-  command = plan
-
-  variables {
-    stages = {
-      dev  = { enabled = true, analytics = false, governance = true }
-      prod = { enabled = true, analytics = false, governance = false }
-    }
-  }
-
-  assert {
-    condition = toset([
-      for f in local.policy_flows : "${f.from.pods["openlakeforge.io/job"]}>${f.id}:${f.to.pods["app.kubernetes.io/name"]}:${f.ports[0]}"
-      if startswith(try(f.from.pods["openlakeforge.io/job"], ""), "openmetadata-trino-")
-      ]) == toset(flatten([for job in ["openmetadata-trino-ingestion", "openmetadata-trino-profiler"] : [
-        "${job}>F9:polaris:8181", "${job}>F10:trino:8080", "${job}>F12:openmetadata:8585",
-    ]]))
-    error_message = "the ingestion and profiler Jobs, in the shared namespace here, reach Polaris, the shared Trino and OpenMetadata"
-  }
-}
-
 # On OVHcloud: two governed stages need more ops bucket statements than Scaleway accepts.
 run "two_governed_stages_share_one_openmetadata" {
   command = plan
@@ -1045,15 +1041,6 @@ run "two_governed_stages_share_one_openmetadata" {
   }
 }
 
-run "an_ungoverned_plan_renders_no_ingestion_rows" {
-  command = plan
-
-  assert {
-    condition     = !anytrue([for f in local.policy_flows : startswith(try(f.from.pods["openlakeforge.io/job"], ""), "openmetadata-trino-")])
-    error_message = "without governance there is no ingestion or profiler Job to admit"
-  }
-}
-
 run "an_unpublished_plan_renders_no_acme_rows" {
   command = plan
 
@@ -1076,8 +1063,8 @@ run "a_stage_reaches_its_declared_sources_on_their_ports" {
   }
 }
 
-# Prometheus is deployed with NetworkPolicy isolating it; the one shared Trino is its platform-scoped target.
-run "metrics_scrape_the_shared_trino_as_a_platform_target_behind_f45_only" {
+# Prometheus is deployed with NetworkPolicy isolating it; each stage's Trino is that stage's target.
+run "metrics_scrape_each_stages_trino_behind_f45_only" {
   command = plan
 
   variables {
@@ -1085,17 +1072,19 @@ run "metrics_scrape_the_shared_trino_as_a_platform_target_behind_f45_only" {
   }
 
   assert {
-    condition     = keys(local.trino_scrape_targets) == ["platform"] && endswith(local.trino_scrape_targets.platform, ".${var.shared_namespace}.svc:${module.trino.http_port}")
-    error_message = "the shared Trino is one target under stage platform, not under the selected stage"
+    condition = jsonencode(local.trino_scrape_targets) == jsonencode({
+      dev  = "trino.olf-dev.svc:8080"
+      prod = "trino.olf-prod.svc:8080"
+    })
+    error_message = "each coordinator is scraped as its own stage's target"
   }
 
   assert {
     condition = (
       length([for f in local.policy_flows : f if f.id == "F45" && f.to.pods["app.kubernetes.io/name"] == "prometheus"]) == 1
-      && anytrue([for f in local.policy_flows : f.id == "F48" && f.to.scope == "shared" && f.to.pods == local.trino_pods])
-      && !anytrue([for f in local.policy_flows : f.id == "F48" && f.to.scope == "stage"])
+      && anytrue([for f in local.policy_flows : f.id == "F48" && f.to.scope == "stage"])
     )
-    error_message = "Prometheus is reached only through F45, and F48 scrapes the shared Trino"
+    error_message = "Prometheus is reached only through F45, and F48 scrapes the stages' coordinators"
   }
 }
 

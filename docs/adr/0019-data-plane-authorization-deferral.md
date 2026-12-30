@@ -136,7 +136,8 @@ the platform API and the OpenMetadata crawl Job (ADR 0017). Stage isolation
 rests on the Polaris grant of the token each caller presents and on that
 NetworkPolicy; there is no fallback credential. AWS and Azure keep one shared
 coordinator until their cloud milestone. Enforced by: `module "trino"` in
-`infra/terraform/environments/local/main.tf`, `release/network-flows.yaml`.
+`infra/terraform/environments/{local,s3-cloud}/main.tf`,
+`release/network-flows.yaml`.
 
 **D9. Every Trino catalog is one `lakehouse_<stage>` per stage, `session=USER`,
 and a catalog credential with no grant.** The catalog never reuses another

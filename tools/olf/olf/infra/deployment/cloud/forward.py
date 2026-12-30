@@ -65,10 +65,10 @@ def cloud_forward_spec(config: CloudDeploymentConfig, backend: CloudBackend, *, 
             ),
         )
     # `forward_base_targets()` is platform-level infra (Trino, plus Azure's
-    # SeaweedFS/Polaris) - always shared-namespace services, not stage-scoped
-    # ones, so every target it returns is rewritten to carry that namespace.
+    # SeaweedFS/Polaris), all in the one namespace the backend names.
+    base_namespace = backend.forward_base_namespace(config)
     targets: list[ForwardTarget] = [
-        *(dataclasses.replace(target, namespace=shared) for target in backend.forward_base_targets()),
+        *(dataclasses.replace(target, namespace=base_namespace) for target in backend.forward_base_targets()),
         ForwardTarget("dagster", "svc/dagster-dagster-webserver", 3000, 80),
     ]
     if config.features.analytics_enabled:
