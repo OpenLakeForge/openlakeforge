@@ -15,7 +15,7 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
-## Unreleased
+## [Unreleased]
 
 ### Changed
 
