@@ -35,8 +35,8 @@ first**: the upgrade starts deleting old logs on the clouds and moves OpenMetada
   olf refuses a profile that still has them. `spec.maintenance.engine` stays in the profile.
 - Superset moves from 6.1.0 to 7.0.0rc3, a release candidate, which has the fix for SQL Lab previews of partitioned
   Iceberg tables that our image used to patch in. The `viewer` role now maps to Superset's own `Public` role instead of
-  `olf_viewer`; visitors who are not signed in still see nothing. When a Superset session expires, you now sign in
-  again with one click on its login page (#1954).
+  `olf_viewer`. With sign-in on (`spec.identity`), visitors who are not signed in still see nothing, and when a
+  Superset session expires, you now sign in again with one click on its login page (#1954).
 - The project-code image carries [Floe](https://github.com/OpenLakeForge/floe) 1.9.0 and dagster-floe 0.16.0. A
   Silver source `path` without a glob now loads only that folder: `shop/orders` also loaded the files of
   `shop/orders_items/`. To read several folders, use a glob such as `shop/orders*/**`. Rows already loaded from the
@@ -80,15 +80,19 @@ first**: the upgrade starts deleting old logs on the clouds and moves OpenMetada
 ### Migration notes
 
 - **The deploy moves Superset's database to 7.0, and going back to 6.1 on it is not tested.** On `local`, `onprem`,
-  `scaleway` and `ovhcloud`, run `olf infra backup` first, with the `olf` you deployed with: a backup restores onto the
-  same release. The command does not cover `aws` and `azure`.
-- Run `olf infra deploy` on each existing stage, then rebuild and redeploy the project revision to get Floe 1.9.0,
-  Bergman 0.8.0 and `pyarrow` 26.0.1.
-- If your profile sets `spec.maintenance.silver` or `spec.maintenance.gold`, move those blocks, unchanged, to the top
-  level of `lakehouse_code/maintenance.yml`, with `apiVersion: openlakeforge.io/v1beta1` and
+  `scaleway` and `ovhcloud`, first run `olf infra backup --output <new directory>`
+  ([guide](https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/backup-and-restore.md#back-up)), with the `olf` you
+  deployed with: a backup restores onto the same release. The command does not cover `aws` and `azure`.
+- On 0.8, that command fails on `local` and `onprem` with `preset: full` and no `spec.access`. Dump the databases this
+  upgrade changes [by hand](https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/backup-and-restore.md#postgresql)
+  instead: `superset_<stage>` for each stage, and `openmetadata_db`.
+- Before you deploy: if your profile sets `spec.maintenance.silver` or `spec.maintenance.gold`, move those blocks,
+  unchanged, to the top level of `lakehouse_code/maintenance.yml`, with `apiVersion: openlakeforge.io/v1beta1` and
   `kind: MaintenancePolicy`. Then deploy a new project revision and promote it to every stage. A revision built with
   0.9.0-beta.1 does not read the file: if you activate one again with this olf, its maintenance keeps only the default
   7 days and 10 snapshots. Turn off `iceberg_maintenance_weekly` on `prod` first if you need to keep more.
+- Then run `olf infra deploy` on each existing stage, and rebuild and redeploy the project revision to get Floe 1.9.0,
+  Bergman 0.8.0 and `pyarrow` 26.0.1.
 
 ## [0.9.0-beta.1] - 2026-12-28
 
