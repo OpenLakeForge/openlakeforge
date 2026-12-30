@@ -408,7 +408,7 @@ flows:
     from: {scope: query, pods: {app.kubernetes.io/name: query-gateway}}
     to: {scope: apiserver}
     ports: [443, 6443] # the stage's SandboxClaims, the one right of its Role
-    tag: T # Service port and endpoint port; DNAT order is unconfirmed
+    tag: V # Service port and endpoint port, as for the stage pods
   - id: F31
     from: {scope: query, pods: {app.kubernetes.io/name: query-gateway}}
     to: {scope: shared, pods: {app.kubernetes.io/name: dex, app.kubernetes.io/instance: dex}}
