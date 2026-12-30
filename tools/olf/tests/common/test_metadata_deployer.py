@@ -466,3 +466,41 @@ def test_a_dotted_bucket_is_deployed_and_compared_under_its_quoted_fqn(
 
     assert 'seaweedfs."lakehouse.dev.bronze"' in fake.entities["containers"]
     assert deployer.drift() == []
+
+
+def test_a_redeploy_removes_only_the_tags_the_bot_added_and_git_no_longer_declares(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deployer = _deployer(tmp_path, allow_missing_assets=False, progress=_Recorder())
+    fake = _serve(deployer, monkeypatch, gold_tables=["order_revenue"])
+    deployer.deploy()
+    domain = fake.entities["domains"]["sales"]
+    table = fake.entities["tables"][f"{GOLD}.order_revenue"]
+
+    def label(fqn: str, who: str | None) -> dict:
+        record = {} if who is None else {"appliedBy": who}
+        return {"tagFQN": fqn, "source": "Classification", "labelType": "Manual", "state": "Confirmed", **record}
+
+    # The descriptors declare no Tier and no sensitivity anywhere.
+    domain["tags"] = [label("Tier.Tier1", "olf-automation"), label("DataSensitivity.Internal", "ana")]
+    table["tags"] = [
+        label("Tier.Tier2", "admin"),
+        label("DataSensitivity.Public", None),
+        label("PII.None", "olf-automation"),
+        label("DataSensitivity.Restricted", "olf-automation"),
+    ]
+
+    report = {item.fqn: item.detail for item in deployer.drift()}
+    deployer.deploy()
+
+    assert "extra Tier.Tier1" in report["sales"]
+    assert "remove by hand: DataSensitivity.Internal" in report["sales"]
+    assert "extra DataSensitivity.Restricted" in report[f"{GOLD}.order_revenue"]
+    assert "remove by hand: DataSensitivity.Public, Tier.Tier2" in report[f"{GOLD}.order_revenue"]
+    assert [tag["tagFQN"] for tag in domain["tags"]] == ["DataSensitivity.Internal"]
+    assert [tag["tagFQN"] for tag in table["tags"]] == ["Tier.Tier2", "DataSensitivity.Public", "PII.None"]
+
+    fake.calls.clear()
+    deployer.deploy()
+
+    assert fake.writes == []

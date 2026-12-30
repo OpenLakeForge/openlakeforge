@@ -1,8 +1,9 @@
 """Publishes a stage's Ossie semantic models to OpenMetadata 1.13.6 as Metrics, lineage and table constraints.
 
 What lands where is the table in `docs/reference/semantic-models.md`. Every write goes through the reconciler (create
-with the ownership marker, then PATCH only what differs), so a repeat deploy of the same revision writes nothing, and
-nothing is ever deleted: a metric removed from Git is reported as `stale` by `SemanticPublisher.drift`.
+with the ownership marker, then PATCH only what differs), so a repeat deploy of the same revision writes nothing. No
+entity is ever deleted: a metric removed from Git is reported as `stale` by `SemanticPublisher.drift`. A metric's
+glossary tags and lineage edges that the deploy's bot wrote and Git no longer declares are removed.
 
 OpenMetadata keeps one Metric namespace for every stage, so the stage is part of the metric's name and is recorded in
 its `olfStage` property.
@@ -20,7 +21,7 @@ from openlakeforge_core import SemanticDataset, SemanticMetric, SemanticModel
 
 from .drift import CHANGED, MISSING, STALE, UNRESOLVED, DriftItem, stage_of
 from .openmetadata import OpenMetadataError, fqn_part
-from .ownership import MARKER_DESCRIPTION, MARKER_PROPERTY, marker_of, patch_operations
+from .ownership import MARKER_DESCRIPTION, MARKER_PROPERTY, applied_by, marker_of, patch_operations
 from .progress import SILENT, Progress
 
 if TYPE_CHECKING:
@@ -264,8 +265,7 @@ class SemanticPublisher:
             )
         return present
 
-    @staticmethod
-    def _extra_operations(current: Mapping[str, Any], plan: _Plan, tags: Sequence[str]) -> list[dict[str, Any]]:
+    def _extra_operations(self, current: Mapping[str, Any], plan: _Plan, tags: Sequence[str]) -> list[dict[str, Any]]:
         """The expression and glossary tags, which the generic patch cannot compare: the server escapes the code's
         quotes and adds display fields to each tag."""
         operations: list[dict[str, Any]] = []
@@ -279,6 +279,16 @@ class SemanticPublisher:
             if key in held_extension and key not in plan.extension:
                 operations.append({"op": "remove", "path": f"/extension/{key}"})
         held = current.get("tags") or []
+        own = self._reconciler.own_identity
+        # Highest index first, so each removal leaves the earlier positions where they were.
+        operations += [
+            {"op": "remove", "path": f"/tags/{index}"}
+            for index, tag in reversed(list(enumerate(held)))
+            if tag.get("source") == "Glossary"
+            and tag.get("labelType") != "Derived"
+            and tag.get("tagFQN") not in plan.tags
+            and applied_by(tag, own)
+        ]
         present = {tag.get("tagFQN") for tag in held}
         missing = [tag for tag in tags if tag not in present]
         if missing and held:
@@ -350,29 +360,65 @@ class SemanticPublisher:
                 content_type="application/json-patch+json",
             )
         self._progress.info(f"Reconciled OpenMetadata metric: {plan.fqn}")
+        sources, absent = self._source_tables(plan)
+        for table_fqn in absent:
+            self._progress.warn(f"Metric {plan.fqn}: table {table_fqn} is not in OpenMetadata yet; no lineage.")
+        missing, stale = self._lineage_changes(entity["id"], sources)
+        for table_id in missing:
+            self._client.request(
+                "PUT",
+                "/api/v1/lineage",
+                json_body={
+                    "edge": {
+                        "fromEntity": {"id": table_id, "type": "table"},
+                        "toEntity": {"id": entity["id"], "type": "metric"},
+                        "lineageDetails": {"source": "Manual", "description": "computed from"},
+                    }
+                },
+            )
+        for table_id, table_fqn in stale:
+            self._client.request(
+                "DELETE", f"/api/v1/lineage/table/{table_id}/metric/{entity['id']}", ok_statuses=(200, 204)
+            )
+            self._progress.info(f"Removed the lineage from {table_fqn} to metric {plan.fqn}")
+
+    def _source_tables(self, plan: _Plan) -> tuple[dict[str, str], list[str]]:
+        """The tables the metric reads that OpenMetadata holds, as id -> FQN, and the FQNs of those it does not."""
+        found: dict[str, str] = {}
+        absent: list[str] = []
         for _dataset, table_fqn in plan.sources:
             table = self._reconciler.lookup("tables", table_fqn, "")
             if table is None:
-                self._progress.warn(f"Metric {plan.fqn}: table {table_fqn} is not in OpenMetadata yet; no lineage.")
-            elif self._lineage_missing(entity["id"], table["id"]):
-                self._client.request(
-                    "PUT",
-                    "/api/v1/lineage",
-                    json_body={
-                        "edge": {
-                            "fromEntity": {"id": table["id"], "type": "table"},
-                            "toEntity": {"id": entity["id"], "type": "metric"},
-                            "lineageDetails": {"source": "Manual", "description": "computed from"},
-                        }
-                    },
-                )
+                absent.append(table_fqn)
+            else:
+                found[table["id"]] = table_fqn
+        return found, absent
 
-    def _lineage_missing(self, metric_id: str, table_id: str) -> bool:
+    def _lineage_changes(
+        self, metric_id: str, sources: Mapping[str, str]
+    ) -> tuple[list[str], list[tuple[str, str]]]:
+        """The ids of the source tables with no edge to the metric, and the `(id, FQN)` of the tables whose edge the
+        deploy wrote and Git no longer declares."""
         graph = self._client.request(
             "GET", f"/api/v1/lineage/metric/{metric_id}", params={"upstreamDepth": 1, "downstreamDepth": 0}
         )
-        held = {edge.get("fromEntity") for edge in graph.get("upstreamEdges") or []}
-        return table_id not in held
+        edges = [edge for edge in graph.get("upstreamEdges") or [] if edge.get("toEntity") == metric_id]
+        held = {edge.get("fromEntity") for edge in edges}
+        tables = {
+            node["id"]: node.get("fullyQualifiedName") or node["id"]
+            for node in graph.get("nodes") or []
+            if node.get("type") == "table"
+        }
+        own = self._reconciler.own_identity
+        stale = [
+            (edge["fromEntity"], tables[edge["fromEntity"]])
+            for edge in edges
+            if own
+            and (edge.get("lineageDetails") or {}).get("createdBy") == own
+            and edge.get("fromEntity") in tables
+            and edge["fromEntity"] not in sources
+        ]
+        return [table_id for table_id in sources if table_id not in held], stale
 
     # --- constraints -------------------------------------------------------------------------------------------
 
@@ -514,10 +560,10 @@ class SemanticPublisher:
                 fields.append(MARKER_PROPERTY)
             tags = tuple(t for t in plan.tags if self._reconciler.lookup("glossaryTerms", t, "") is not None)
             fields += [op["path"].split("/")[1] for op in self._extra_operations(current, plan, tags)]
-            for _dataset, table_fqn in plan.sources:
-                table = self._reconciler.lookup("tables", table_fqn, "")
-                if table and self._lineage_missing(current["id"], table["id"]):
-                    fields.append(f"lineage from {table_fqn}")
+            sources, _absent = self._source_tables(plan)
+            missing, stale = self._lineage_changes(current["id"], sources)
+            fields += [f"lineage from {sources[table_id]}" for table_id in missing]
+            fields += [f"extra lineage from {table_fqn}" for _table_id, table_fqn in stale]
             if fields:
                 items.append(DriftItem(CHANGED, "metric", plan.fqn, stage, ", ".join(dict.fromkeys(fields))))
         constrained, waiting = self._constrained_tables()

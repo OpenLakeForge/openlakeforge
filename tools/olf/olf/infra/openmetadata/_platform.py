@@ -50,7 +50,7 @@ def run_bootstrap(
     stages: Sequence[StageServices],
     environ: Mapping[str, str] | None = None,
 ) -> None:
-    client = _bootstrap.bootstrap_auth(route, namespace, email=email, sso=sso, environ=environ)
+    client = _bootstrap.bootstrap_auth(route, namespace, email=email, environ=environ)
     if seed:
         _catalog_seed.bootstrap_catalog(client, seed)
     # Gated: without stages, every stage's services would be removed as ungoverned.

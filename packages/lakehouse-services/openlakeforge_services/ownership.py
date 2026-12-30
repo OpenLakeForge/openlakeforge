@@ -18,6 +18,8 @@ import html
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from .governance_payloads import OLF_TAG_CLASSIFICATIONS
+
 MARKER_PROPERTY = "olfManaged"
 MARKER_DESCRIPTION = "Set by OpenLakeForge: the Git revision that last reconciled this entity from the project."
 # OpenMetadata keys custom properties by entity type name, not collection.
@@ -80,15 +82,18 @@ def tag_ref(tag_fqn: str) -> dict[str, str]:
     return {"tagFQN": tag_fqn, "source": "Classification", "labelType": "Manual", "state": "Confirmed"}
 
 
-def tag_operations(current: Mapping[str, Any], wanted: Sequence[str]) -> list[dict[str, Any]]:
-    """JSON Patch that gives an entity the `wanted` tag FQNs and touches no other tag.
+def applied_by(label: Mapping[str, Any], identity: str) -> bool:
+    """Whether OpenMetadata records `identity` as who added a tag label. No identity, or no record, is a no."""
+    return bool(identity) and label.get("appliedBy") == identity
 
-    A tag is only removed when it belongs to the same classification as a wanted one: Tier and the
-    DataSensitivity classification are mutually exclusive, so a second value would be refused. A tag a person
-    added from another classification stays, and so does a derived one, which is not ours to remove.
+
+def tag_operations(current: Mapping[str, Any], wanted: Sequence[str], own: str = "") -> list[dict[str, Any]]:
+    """JSON Patch that gives an entity the `wanted` tag FQNs and removes only what it has to.
+
+    A tag is removed when it belongs to the same classification as a wanted one (Tier and DataSensitivity are
+    mutually exclusive, so a second value would be refused), or when it is of a classification OLF writes and `own`,
+    the deploy's identity, added it. Any other tag stays, and so does a derived one, which is not ours to remove.
     """
-    if not wanted:
-        return []
     have = current.get("tags")
     # A glossary term has the same `<name>.<term>` shape; only classification labels are ours to compare or remove.
     # Indices are positions in the stored list, which is what a JSON Patch path names.
@@ -101,8 +106,11 @@ def tag_operations(current: Mapping[str, Any], wanted: Sequence[str]) -> list[di
     operations: list[dict[str, Any]] = [
         {"op": "remove", "path": f"/tags/{index}"}
         for index, tag in reversed(held)
-        if tag["tagFQN"].partition(".")[0] in classifications
-        and tag["tagFQN"] not in wanted
+        if tag["tagFQN"] not in wanted
+        and (
+            tag["tagFQN"].partition(".")[0] in classifications
+            or (tag["tagFQN"].partition(".")[0] in OLF_TAG_CLASSIFICATIONS and applied_by(tag, own))
+        )
         and tag.get("labelType") != "Derived"
     ]
     present = {tag["tagFQN"] for _, tag in held}

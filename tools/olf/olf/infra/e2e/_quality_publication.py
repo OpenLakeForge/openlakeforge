@@ -93,8 +93,8 @@ def _check_publication(cfg: E2EConfig, stage: str, cronjob: Mapping[str, Any] | 
     }
 
     with ops_bucket_client(cfg) as (s3, bucket), openmetadata_client(cfg) as (client, token):
-        # Without SSO there is no automation bot and the client carries no token: log in as the admin, as the
-        # governance-assets check does.
+        # Without the automation bot the client carries no token: log in as the admin, as the governance-assets
+        # check does.
         password = (
             "" if token else admin_password(cfg.platform_namespace, kube_context=cfg.kube_context, environ=cfg.environ)
         )

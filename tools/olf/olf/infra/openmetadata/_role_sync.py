@@ -18,6 +18,7 @@ from typing import Any
 from olf.common.profile import GitHubSpec
 from olf.infra import github_app
 from olf.infra.openmetadata._auth import AUTOMATION_BOT, AUTOMATION_JWT_KEY
+from olf.infra.openmetadata._sso import CONFIGMAP
 from olf.infra.pod_security import CONTAINER_SECURITY_CONTEXT, POD_SECURITY_CONTEXT
 
 NAME = "openmetadata-role-sync"
@@ -125,10 +126,13 @@ def apply_role_sync(namespace: str, *, om_url: str, environ: Mapping[str, str] |
         has_app = False
     if not has_app:
         return "no role sync: the GitHub Secret has no 'app-id' (a hand-made OAuth App); run 'olf github connect'"
-    # The Job writes with the automation bot's token, which exists only once OpenMetadata signs in through the issuer.
-    # Only an absent Secret means no bot: any other read error raises, so the deploy fails instead of skipping.
+    # The bot exists with sign-in off too, so only the published SSO configuration says the issuer is in use.
+    if k8s.configmap_data(CONFIGMAP, namespace, environ=environ) is None:
+        return "no role sync: OpenMetadata does not sign in through the issuer"
+    # The Job writes with the automation bot's token. Only an absent Secret means no bot: any other read error
+    # raises, so the deploy fails instead of skipping.
     if not k8s.secret_value(AUTOMATION_BOT, AUTOMATION_JWT_KEY, namespace, missing_ok=True, environ=environ):
-        return f"no role sync: OpenMetadata has no automation bot (Secret {AUTOMATION_BOT}), so SSO is not on"
+        return f"no role sync: OpenMetadata has no automation bot (Secret {AUTOMATION_BOT})"
     catalog = yaml.safe_load((config.distribution_root(environ=environ) / "release/component-catalog.yaml").read_text())
     image = catalog["components"]["images"]["openmetadata_ingestion"]
     roles = yaml.safe_load((config.distribution_root(environ=environ) / "release/identity-roles.yaml").read_text())

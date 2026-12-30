@@ -44,3 +44,12 @@ def test_without_the_automation_token_the_client_logs_in_as_the_admin(monkeypatc
 
 def test_with_the_automation_token_the_client_does_not_log_in(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _client_for(monkeypatch, "bot").logins == []
+
+
+def test_the_stale_tag_check_fails_when_a_patch_re_stamps_another_persons_tag() -> None:
+    kept = {"Tier.Tier5": "admin"}
+
+    assert _assertions.stale_tag_problems({"PII.NonSensitive": "admin"}, kept) == []
+    assert _assertions.stale_tag_problems({"PII.NonSensitive": "olf-automation"}, kept)
+    assert _assertions.stale_tag_problems({"PII.NonSensitive": "admin", "Tier.Tier4": "olf-automation"}, kept)
+    assert _assertions.stale_tag_problems({"PII.NonSensitive": "admin"}, {})

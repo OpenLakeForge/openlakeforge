@@ -17,6 +17,7 @@ from openlakeforge_services import reports
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.governance_payloads import FRESHNESS_POLICY_PROPERTY, freshness_policy, sla_payload
 from openlakeforge_services.openmetadata import OpenMetadataClient, OpenMetadataError, OpenMetadataTransientError
+from openlakeforge_services.ownership import tag_ref
 from openlakeforge_services.superset import SupersetClient
 
 from olf.common import config, log
@@ -110,7 +111,7 @@ def assert_superset_dashboards(dashboards: list[Mapping[str, Any]], expected: Ma
 @contextmanager
 def openmetadata_client(cfg: E2EConfig) -> Iterator[tuple[OpenMetadataClient, str | None]]:
     """An OpenMetadata client for the shared platform, reached through its service route, and the automation token
-    it carries (None when the client logged in as the admin, as on a cloud with no automation bot)."""
+    it carries (None when the client logged in as the admin, on a stack with no automation bot yet)."""
     assert cfg.openmetadata_local_port is not None
     log_path = f"/tmp/openlakeforge-{cfg.env}-openmetadata-port-forward.log"
     with access.service_route(
@@ -206,10 +207,89 @@ def check_openmetadata_drift(cfg: E2EConfig) -> None:
         raise E2EError("OpenMetadata differs from Git after a clean deploy:\n" + "\n".join(i.line() for i in items))
 
 
+def _domain_tags(client: OpenMetadataClient, name: str) -> tuple[str, list[dict[str, Any]]]:
+    domain = client.request("GET", f"/api/v1/domains/name/{name}", params={"fields": "tags"})
+    return f"/api/v1/domains/{domain['id']}", list(domain.get("tags") or [])
+
+
+def _add_domain_tags(client: OpenMetadataClient, name: str, *fqns: str) -> None:
+    path, held = _domain_tags(client, name)
+    labels = [tag_ref(fqn) for fqn in fqns]
+    operations = [{"op": "add", "path": "/tags/-", "value": label} for label in labels]
+    client.request(
+        "PATCH",
+        path,
+        json_body=operations if held else [{"op": "add", "path": "/tags", "value": labels}],
+        content_type="application/json-patch+json",
+    )
+
+
+def _remove_domain_tags(client: OpenMetadataClient, name: str, *fqns: str) -> None:
+    path, held = _domain_tags(client, name)
+    operations = [
+        {"op": "remove", "path": f"/tags/{index}"}
+        for index, tag in reversed(list(enumerate(held)))
+        if tag["tagFQN"] in fqns
+    ]
+    if operations:
+        client.request("PATCH", path, json_body=operations, content_type="application/json-patch+json")
+
+
+def stale_tag_problems(first: Mapping[str, str], second: Mapping[str, str]) -> list[str]:
+    """What the redeploy got wrong on the two domains, each given as tag FQN -> `appliedBy`."""
+    problems = []
+    if "Tier.Tier4" in first:
+        problems.append("the Tier.Tier4 the automation bot added, which Git does not declare, is still there")
+    for held, tag in ((first, "PII.NonSensitive"), (second, "Tier.Tier5")):
+        if held.get(tag) != "admin":
+            problems.append(f"the {tag} admin added has appliedBy {held.get(tag)!r}; it must stay, recorded as admin")
+    return problems
+
+
+def check_openmetadata_stale_tag_removal(cfg: E2EConfig) -> None:
+    """A redeploy removes a tag the bot added and Git does not declare, and keeps the ones `admin` added.
+
+    The removal rests on `appliedBy`: `admin`'s tag on the first domain must still be recorded as `admin`'s after
+    the bot patched another tag of that domain, or a person's tag could pass for the deploy's.
+    """
+    from olf.infra.openmetadata._drift import redeploy_writes
+
+    domains = [domain.name for domain in cfg.inventory.domains][:2]
+    with openmetadata_client(cfg) as (client, token):
+        auth = client.request("GET", "/api/v1/system/config/auth")
+        if not token or auth.get("provider") != "basic" or len(domains) < 2:
+            log.info("Skipping the stale-tag check: it needs the bot, a basic `admin` login and two domains.")
+            return
+        log.step("Redeploying the metadata over tags the bot and `admin` added, expecting only the bot's to go...")
+        admin = OpenMetadataClient(client.base_url, session=client.session)
+        first, second = domains
+        try:
+            _openmetadata_e2e_login(
+                admin, admin_password(cfg.platform_namespace, kube_context=cfg.kube_context, environ=cfg.environ)
+            )
+            try:
+                _add_domain_tags(admin, first, "PII.NonSensitive")
+                _add_domain_tags(admin, second, "Tier.Tier5")
+                _add_domain_tags(client, first, "Tier.Tier4")
+                redeploy_writes(cfg_environ(cfg), client, project=_project(cfg))
+                held = [
+                    {tag["tagFQN"]: tag.get("appliedBy", "") for tag in _domain_tags(client, name)[1]}
+                    for name in domains
+                ]
+            finally:
+                _remove_domain_tags(client, first, "PII.NonSensitive", "Tier.Tier4")
+                _remove_domain_tags(client, second, "Tier.Tier5")
+        except OpenMetadataError as exc:
+            raise E2EError(str(exc)) from exc
+    if problems := stale_tag_problems(*held):
+        raise E2EError("A redeploy did not remove exactly its own stale tags:\n" + "\n".join(problems))
+
+
 def check_openmetadata_redeploy_is_idempotent(cfg: E2EConfig) -> None:
     """Deploying the same revision again changes nothing: the deploy's reads find every owned field already in place."""
     from olf.infra.openmetadata._drift import redeploy_writes
 
+    check_openmetadata_stale_tag_removal(cfg)
     log.step("Redeploying OpenMetadata governance metadata, expecting no write...")
     with openmetadata_client(cfg) as (client, token):
         try:
@@ -472,7 +552,7 @@ def check_openmetadata_product_sla(cfg: E2EConfig) -> None:
 
 
 def _openmetadata_e2e_login(client: OpenMetadataClient, password: str) -> None:
-    if client.token:  # the automation bot's: with SSO on, basic login answers 403
+    if client.token:  # the automation bot's
         return
     last_error: Exception | None = None
     for _ in range(60):

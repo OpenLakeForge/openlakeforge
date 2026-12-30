@@ -15,10 +15,24 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
-## Unreleased
+## [Unreleased]
+
+### Changed
+
+- The `olf-automation` bot is now created on stacks without sign-in too, at the
+  next `olf infra deploy`, and deploys and drift reports use it instead of
+  `admin`. The `admin` login keeps working. Its password is the one in Secret
+  `openmetadata-admin`: a deploy now sets it back if it was changed in the UI,
+  where it failed before.
 
 ### Fixed
 
+- A deploy now removes the `Tier`, `DataSensitivity` and `GoldRole` tags, the
+  metric glossary tags and the metric lineage edges that it wrote and Git no
+  longer declares. It only removes what OpenMetadata records as written by the
+  `olf-automation` bot: stale metadata from earlier releases is recorded as
+  `admin` and stays until someone removes it by hand (see
+  [metadata ownership](docs/guides/operations/metadata-ownership.md#tags-and-lineage-a-deploy-removes)).
 - A redeploy no longer rewrites a composite key whose columns are declared out of
   alphabetical order: OpenMetadata returns them sorted.
 
