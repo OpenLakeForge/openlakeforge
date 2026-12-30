@@ -61,7 +61,7 @@ enabled stage and per stage with analytics (`for_each` in
 `infra/terraform/environments/local/main.tf`), so DEV and PROD give 6 + 6.
 Trino runs one coordinator per stage (`olf-<stage>`, #965), so DEV and PROD give 2;
 it is deliberately coordinator-only at the default `spec.query.size`, and each
-`small` coordinator requests 500m CPU and 2Gi (limit 4Gi, `release/query-sizes.yaml`),
+`small` coordinator requests 250m CPU and 2560Mi (limit 4Gi, `release/query-sizes.yaml`),
 so the second one adds that much to the stack's requests. Shared, SeaweedFS runs
 four (three StatefulSets and an S3-gateway Deployment), OpenMetadata two, and
 PostgreSQL and Polaris one each. The ingress adds
@@ -85,16 +85,15 @@ The ingress, the portal and the platform API request, all in `olf-system`
 
 | Pod | CPU request | Memory request / limit |
 | --- | --- | --- |
-| Traefik | 50m | 64Mi / 256Mi |
+| Traefik | 25m | 96Mi / 256Mi |
 | cert-manager controller | 10m | 64Mi / 256Mi |
 | cert-manager cainjector | 10m | 64Mi / 256Mi |
-| cert-manager webhook | 10m | 32Mi / 128Mi |
-| Portal (openlakeforge-portal) | 5m | 48Mi / 128Mi |
-| Platform API, with `spec.identity` only ([ADR 0021](../adr/0021-platform-api.md)) | 10m | 64Mi / 192Mi |
+| cert-manager webhook | 10m | 64Mi / 128Mi |
+| Portal (openlakeforge-portal) | 5m | 64Mi / 128Mi |
+| Platform API, with `spec.identity` only ([ADR 0021](../adr/0021-platform-api.md)) | 10m | 128Mi / 192Mi |
 
-The platform API's request is set from about 41 MiB resident, measured in
-Docker (read-only root filesystem, as `nobody`, after 200 requests), not yet
-on kind.
+How these compare with measured use is in
+[Requests against measured use](../reference/deployment-profile.md#requests-against-measured-use).
 
 The purple band underneath is everything that is *not* in that 35, split by what creates
 it. **Per pipeline run**: the run pod and its Floe Jobs, TTL-collected within the hour,

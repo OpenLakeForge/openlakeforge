@@ -33,6 +33,8 @@
 #   at once (modules/orchestration/dagster). Each run pod runs a dlt extract or a
 #   dbt process and is a Trino client, so the limit follows Trino's capacity.
 #   The per-domain limit in infra/helm/values/local/dagster.yaml applies on top.
+# coordinator memory_request: above the heap; `small` covers the 2.5 GiB peak
+#   measured with it.
 # coordinator memory_limit: 4Gi for the 2G heap. At 3Gi the kernel OOM-killed
 #   the coordinator under a 41M-row Gold rebuild (#755): direct buffers for
 #   Parquet/S3 I/O, metaspace and thread stacks need more than 1Gi beside the heap.
@@ -46,8 +48,8 @@ sizes:
     max_stage_count: 300
     coordinator:
       heap: 2G
-      cpu_request: 500m
-      memory_request: 2Gi
+      cpu_request: 250m
+      memory_request: 2560Mi
       memory_limit: 4Gi
   medium:
     workers: 0

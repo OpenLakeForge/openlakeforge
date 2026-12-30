@@ -431,7 +431,8 @@ def _user_values(
                 },
                 # Measured 410m on average and 830m at peak in a Scaleway full e2e; with no request the pod was
                 # BestEffort and got only the CPU the node had left.
-                "resources": {"requests": {"cpu": "500m", "memory": "384Mi"}},
+                # An untagged run pod takes these too, so the limit is the `small` run pod's, not the server's need.
+                "resources": {"requests": {"cpu": "500m", "memory": "384Mi"}, "limits": {"memory": "2Gi"}},
                 "podSecurityContext": dict(PROJECT_CODE_POD_SECURITY_CONTEXT),
                 "securityContext": dict(PROJECT_CODE_CONTAINER_SECURITY_CONTEXT),
                 "env": env,

@@ -46,8 +46,8 @@ coordinator:
       includeCoordinator: true
   resources:
     requests:
-      cpu: 500m
-      memory: 2Gi
+      cpu: 250m
+      memory: 2560Mi
     limits:
       memory: 4Gi
 
