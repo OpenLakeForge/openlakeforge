@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
 from pathlib import Path
 
 import pytest
@@ -37,8 +38,9 @@ from openlakeforge_core import (
     fingerprint,
     service_signal,
     sla_signal,
+    state_from_json,
+    state_to_json,
 )
-from openlakeforge_core import state_from_json, state_to_json
 from openlakeforge_core.alerts import runbook_link
 
 from olf.common.commands.checks import _docs
