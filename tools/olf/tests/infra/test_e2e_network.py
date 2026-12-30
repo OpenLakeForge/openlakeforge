@@ -3,6 +3,7 @@ import json
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NamedTuple
 
 import pytest
 import yaml
@@ -594,32 +595,43 @@ def test_the_flow_checks_see_the_metrics_rows_only_with_metrics_on(
         assert document["flows"] == [row for row in FLOWS["flows"] if row["id"] not in dropped]
 
 
+class Probe(NamedTuple):
+    name: str
+    namespace: str
+    labels: dict[str, str]  # without the label every probe carries
+    node: str | None
+
+
 class FakeCluster:
-    """A kubectl that answers the F20, F21 and F47 probes; `rcs` gives curl's exit code per (pod, ip, port)."""
+    """A kubectl that answers the F20, F21 and F47 probes; `rcs` gives curl's exit code per (probe, ip, port)."""
 
     API = [("10.0.0.2", 6443), ("10.96.0.1", 443)]
 
     def __init__(
         self,
-        rcs: Callable[[str, str, int], int],
+        rcs: Callable[[Probe, str, int], int],
         policies: set[str] | None = None,
         pods: bool = True,
         webhook: str = "validates",
         nodes: tuple[str, ...] = ("node-a", "node-b"),
     ) -> None:
         self.rcs, self.policies, self.pods, self.webhook, self.nodes = rcs, policies, pods, webhook, nodes
-        self.probes: list[str] = []
+        self.probes: list[Probe] = []
         self.connects: list[tuple[str, str, int]] = []
         self.dry_runs: list[list[str]] = []
 
     def __call__(self, _cfg: object, argv: list[str], input_text: str | None = None, **_k: object) -> str:
         if argv[0] == "run":
-            self.probes.append(argv[1])
+            flags = dict(arg.split("=", 1) for arg in argv if arg.startswith("--"))
+            labels = dict(pair.split("=", 1) for pair in flags["--labels"].split(","))
+            del labels[_network._PROBE_LABEL]
+            node = json.loads(flags["--overrides"])["spec"].get("nodeName")
+            self.probes.append(Probe(argv[1], argv[argv.index("-n") + 1], labels, node))
         if argv[0] == "exec":
             pod = argv[3]
             ip, port = argv[-1].split("http://")[1].split("/")[0].split(":")
             self.connects.append((pod, ip, int(port)))
-            rc = self.rcs(pod, ip, int(port))
+            rc = self.rcs(next(p for p in self.probes if p.name == pod), ip, int(port))
             return f"tc={0.001 if rc == 0 else 0.0} rc={rc}"
         if argv[0] == "create":
             self.dry_runs.append(argv)
@@ -662,8 +674,16 @@ def _run_check(monkeypatch: pytest.MonkeyPatch, check: Callable, fake: FakeClust
     check(cfg, FLOWS)
 
 
-def _denies(cluster_rc: int) -> Callable[[str, str, int], int]:
-    return lambda pod, _ip, _port: cluster_rc if pod.endswith("-deny") else 0
+UNLISTED_LABELS = {"openlakeforge.io/job": "catalog-metastore-bootstrap"}
+
+
+def _unlisted(probe: Probe) -> bool:
+    """What a NetworkPolicy would refuse: by namespace and labels, never by the probe's name."""
+    return probe.namespace == "olf-system" and probe.labels in (UNLISTED_LABELS, {})
+
+
+def _denies(cluster_rc: int) -> Callable[[Probe, str, int], int]:
+    return lambda probe, _ip, _port: cluster_rc if _unlisted(probe) else 0
 
 
 @pytest.mark.parametrize("refused", [7, 28])
@@ -673,11 +693,13 @@ def test_every_f20_source_reaches_both_api_server_addresses_and_the_unlisted_pod
     fake = FakeCluster(_denies(refused))
     _run_check(monkeypatch, _network.check_apiserver_flows, fake)
 
-    f20 = [row["from"] for row in FLOWS["flows"] if row["id"] == "F20"]
-    listed = sum(len(sources) if isinstance(sources, list) else 1 for sources in f20)
-    assert len(fake.probes) == listed + 1
-    for pod in fake.probes:
-        assert {(ip, port) for who, ip, port in fake.connects if who == pod} == set(FakeCluster.API)
+    namespaces = {"stage": "olf-dev", "shared": "olf-system", "query": "olf-dev-query"}
+    rows = [row["from"] for row in FLOWS["flows"] if row["id"] == "F20"]
+    listed = [source for sources in rows for source in (sources if isinstance(sources, list) else [sources])]
+    expected = [(namespaces[source["scope"]], source.get("pods", {})) for source in listed]
+    assert [(p.namespace, p.labels) for p in fake.probes] == [*expected, ("olf-system", UNLISTED_LABELS)]
+    for probe in fake.probes:
+        assert {(ip, port) for who, ip, port in fake.connects if who == probe.name} == set(FakeCluster.API)
 
 
 @pytest.mark.parametrize(
@@ -690,7 +712,7 @@ def test_every_f20_source_reaches_both_api_server_addresses_and_the_unlisted_pod
     ],
 )
 def test_f20_fails_on_an_open_neighbour_and_on_a_probe_that_proves_nothing(
-    monkeypatch: pytest.MonkeyPatch, rcs: Callable[[str, str, int], int], message: str
+    monkeypatch: pytest.MonkeyPatch, rcs: Callable[[Probe, str, int], int], message: str
 ) -> None:
     with pytest.raises(E2EError, match=message):
         _run_check(monkeypatch, _network.check_apiserver_flows, FakeCluster(rcs))
@@ -732,6 +754,9 @@ def test_f47_probes_another_node_where_there_is_one(
     fake = FakeCluster(_denies(7), nodes=nodes)
     _run_check(monkeypatch, _network.check_kubelet_flow, fake)
     assert [(ip, port) for _, ip, port in fake.connects] == [(target, 10250), (target, 10250)]
+    allowed, refused = fake.probes
+    assert (allowed.namespace, allowed.labels) == ("olf-system", FLOWS["workloads"]["prometheus"])
+    assert (refused.namespace, refused.labels, refused.node) == ("olf-system", UNLISTED_LABELS, "node-a")
 
 
 @pytest.mark.parametrize(
@@ -744,7 +769,7 @@ def test_f47_probes_another_node_where_there_is_one(
     ],
 )
 def test_f47_fails_on_an_open_neighbour_and_on_a_probe_that_proves_nothing(
-    monkeypatch: pytest.MonkeyPatch, rcs: Callable[[str, str, int], int], message: str
+    monkeypatch: pytest.MonkeyPatch, rcs: Callable[[Probe, str, int], int], message: str
 ) -> None:
     with pytest.raises(E2EError, match=message):
         _run_check(monkeypatch, _network.check_kubelet_flow, FakeCluster(rcs))
@@ -764,9 +789,10 @@ def test_a_refusal_by_the_probes_own_policy_gets_one_more_try_when_it_opens(
 ) -> None:
     seen: dict[tuple[str, str, int], int] = {}
 
-    def rcs(pod: str, ip: str, port: int) -> int:
-        seen[pod, ip, port] = seen.get((pod, ip, port), 0) + 1
-        return 28 if pod.endswith("-deny") and seen[pod, ip, port] > opens else 0
+    def rcs(probe: Probe, ip: str, port: int) -> int:
+        key = (probe.name, ip, port)
+        seen[key] = seen.get(key, 0) + 1
+        return 28 if _unlisted(probe) and seen[key] > opens else 0
 
     if opens == 1:
         _run_check(monkeypatch, check, FakeCluster(rcs))
