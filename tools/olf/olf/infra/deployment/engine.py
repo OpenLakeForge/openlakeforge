@@ -161,7 +161,7 @@ class DeploymentEngine:
     def deploy(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> None:
         self._require_vended_storage()
         if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
-            self._require_current_superset_image()
+            self.require_current_superset_image()
         if phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
             self._require_runnable_project()
             if require_image := getattr(self.provider, "require_pullable_image", None):
@@ -248,7 +248,7 @@ class DeploymentEngine:
             )
         require_vended_storage_in_profile(topology)
 
-    def _require_current_superset_image(self) -> None:
+    def require_current_superset_image(self) -> None:
         """A source checkout with an unpublished images/superset must not run the older pinned image."""
         context = self.provider.context
         if context.paths.installed or not pending_image_source(context.paths.distribution_root, "superset"):

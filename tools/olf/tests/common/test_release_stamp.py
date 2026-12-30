@@ -31,8 +31,11 @@ def _package_tree(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_stamping_pins_the_built_image_and_leaves_nothing_pending(tmp_path: Path) -> None:
+@pytest.mark.parametrize("header", ["", " # awaiting a release", "\n"], ids=["plain", "comment", "blank line"])
+def test_stamping_pins_the_built_image_and_leaves_nothing_pending(tmp_path: Path, header: str) -> None:
     root = _package_tree(tmp_path)
+    text = (root / CATALOG).read_text()
+    (root / CATALOG).write_text(text.replace("  image_sources_pending:", f"  image_sources_pending:{header}"))
 
     stamp_superset_image(root, REFERENCE)
 
@@ -41,6 +44,7 @@ def test_stamping_pins_the_built_image_and_leaves_nothing_pending(tmp_path: Path
     assert catalog["components"]["images"]["superset"] == REFERENCE
     assert f"{image['repository']}:{image['tag']}" == REFERENCE
     assert "image_sources_pending" not in catalog["components"]
+    assert catalog["components"]["actions"]
     # The fingerprint now describes the source in this tree, so the gate accepts it with nothing pending.
     result = _readiness._check_image_source_pins(root, catalog)
     assert result.ok, result.detail

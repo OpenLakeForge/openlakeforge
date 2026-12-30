@@ -748,6 +748,8 @@ class _Engine:
         self.planned.append(phase.value)
         return self.changes
 
+    def require_current_superset_image(self) -> None: ...
+
     def deploy(self, phase) -> None:
         self.deployed.append(phase.value)
 
@@ -790,6 +792,22 @@ def test_platform_apply_all_runs_the_static_phases_in_order(platform_cli) -> Non
 
     assert result.exit_code == 0
     assert platform_cli.deployed == ["foundation", "prefetch", "platform"]
+
+
+def test_platform_apply_all_refuses_an_unpublished_superset_image_before_the_foundation(
+    platform_cli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from olf.common.deployment.errors import DeploymentPreconditionError
+
+    def _refuse() -> None:
+        raise DeploymentPreconditionError("images/superset has changes that no published image holds")
+
+    monkeypatch.setattr(platform_cli, "require_current_superset_image", _refuse)
+
+    result = runner.invoke(app, ["infra", "platform", "apply", "-f", "openlakeforge.yaml"])
+
+    assert result.exit_code != 0
+    assert platform_cli.deployed == []
 
 
 def test_platform_apply_a_single_phase_runs_only_that_phase(platform_cli) -> None:

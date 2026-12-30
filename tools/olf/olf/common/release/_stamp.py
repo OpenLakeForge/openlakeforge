@@ -52,7 +52,7 @@ def stamp_superset_image(repo_root: Path, reference: str) -> None:
         f"    superset: {fingerprint}\n",
         DEFAULT_CATALOG_PATH,
     )
-    catalog = re.sub(r"(?m)^  image_sources_pending:\n(?:    .*\n)+", "", catalog)
+    catalog = re.sub(r"(?m)^  image_sources_pending:.*\n(?:(?:    .*)?\n)+", "", catalog)
 
     values_path = repo_root / SUPERSET_VALUES_PATH
     values = values_path.read_text()

@@ -36,11 +36,11 @@ so they refuse until `main` is repinned. A later change to this directory
 updates the fingerprint in the same entry.
 
 The release pins the image it builds, and its fingerprint, in the distribution
-it publishes. `main` still has to be repinned by hand afterwards: copy the
-`superset` digest from that release's `component-manifest.json`
-(`resolved_images`) into the catalog and the values file, set
-`components.image_sources.superset` to the pending fingerprint, and remove the
-pending entry.
+it publishes. `main` still has to be repinned by hand afterwards. From that
+release's `component-catalog.yaml`, copy `components.images.superset` into the
+catalog and the values file, and `components.image_sources.superset` into the
+catalog. Then remove the pending entry, unless `olf check components` fails
+without it: this directory has changed again since that release.
 
 It extends the official Superset image with the Trino Python driver so Superset
 can query product Gold Iceberg marts through Trino, and nothing else: it holds no
