@@ -113,7 +113,10 @@ def _terms_of_use(value: object, *, where: str) -> None:
 def _check_entry(entry: object, *, id_field: str, where: str, fields: set[str]) -> Mapping[str, Any]:
     if not isinstance(entry, Mapping):
         raise LakehouseDescriptorError(f"{where}: must be an object")
-    _identifier(entry.get(id_field), field=id_field, source=where)
+    identifier = _identifier(entry.get(id_field), field=id_field, source=where)
+    # Domain names and product ids are also pod label values, which Kubernetes refuses when longer or ending in `_`.
+    if len(identifier) > 63 or identifier.endswith("_"):
+        raise LakehouseDescriptorError(f"{where}: {id_field} must be at most 63 characters and not end with `_`")
     where = f"{where[: where.rindex('[')]}[{entry[id_field]}]"
     _non_empty_string(entry.get("displayName"), field="displayName", source=where)
     _optional_string(entry.get("description"), field="description", source=where)

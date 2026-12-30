@@ -73,7 +73,7 @@ stage's buckets to its stage and the ops bucket to `platform`.
 | `stage` | `dev`, `uat`, `prod`, `platform` | Four |
 | `component` | the pod's `app.kubernetes.io/name`, joined from `kube_pod_labels`; `unlabelled` when absent | The workloads of the pod census, about twenty |
 | `service` | the object-store process (`master`, `volume`, `filer`, `s3`) or `trino` | Five |
-| `domain` | `openlakeforge.io/domain` | Reserved: no workload sets it yet ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)) |
+| `domain` | `openlakeforge.io/domain` | Reserved: no series carries it. Product run pods have the label ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)), but no scrape or recording rule reads it |
 
 The Dagster series take `job` and, on `pipeline_runs`, the run's `status` from
 the run storage; both are bounded by the stage's jobs and four statuses. The

@@ -52,7 +52,7 @@ s3://openlakeforge-ops/platform/logs/v2/namespace=olf-system/date=2026-11-16/hou
 | `container_id` | the log file name | Distinguishes a restarted container |
 | `stream` | CRI | `stdout` or `stderr` |
 | `component` | label `app.kubernetes.io/name` | Best effort |
-| `domain`, `product` | labels `openlakeforge.io/domain`, `openlakeforge.io/product` | Best effort; no workload sets them yet |
+| `domain`, `product` | labels `openlakeforge.io/domain`, `openlakeforge.io/product` | Best effort; set on a product job's run and step pods ([below](#read-logs)) |
 | `run_id` | label `dagster/run-id`, else the `dagster-run-<id>` pod name | Best effort |
 | `message` | the log line | A string, never merged into the record |
 | `missing` | the record builder | The best-effort fields it could not fill, so absence is visible; an absent field is left out, not written as `null` |
@@ -90,7 +90,7 @@ The configuration is rendered by `infra/terraform/modules/observability/log-coll
 
 ```bash
 olf logs --stage dev --run-id <dagster-run-id> --severity error
-olf logs --stage dev --product <product> --component floe --since 2026-11-17T09:00:00
+olf logs --stage dev --product <product> --since 2026-11-17T09:00:00
 olf logs --stage dev --date 2026-11-17 --severity warning --grep "contract violated"
 ```
 
@@ -114,6 +114,10 @@ The flags are in the [CLI reference](../../reference/cli.md). `data-engineer` re
 stage, and a request for another stage is refused by the API. The newest lines may not be archived yet: the S3 output
 buffers for five minutes (`upload_timeout`) before it writes an object. Records carry `component`, `product` and
 `run_id` when the pod's labels name them, and a `missing` list naming the fields that were not available.
+
+`--product` finds the run pod and step pods of a product's job. Floe Job pods carry no domain or product label, so read a
+run's Floe output with `--run-id`. Other pods, maintenance runs, and lines archived before the pods were labelled do not
+match `--product` either.
 
 ## Retention
 

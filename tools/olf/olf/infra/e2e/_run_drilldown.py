@@ -198,6 +198,24 @@ def missing_pods(read: LogRead, pods: Sequence[str]) -> list[str]:
     return sorted(set(pods) - {str(line.get("pod")) for line in read.lines})
 
 
+def product_log_problems(
+    get: Callable[[str], Mapping[str, Any]], stage: str, run_id: str, product: str, read: LogRead
+) -> list[str]:
+    """The product filter alone must find lines of the product's run, in the window the run's log read answered."""
+    for day in sorted({read.since[:10], read.until[:10]}):
+        query = {
+            "date": day,
+            "since": read.since,
+            "until": read.until,
+            "run_id": run_id,
+            "product": product,
+            "limit": 1,
+        }
+        if get(f"/api/v1/stages/{stage}/logs?{urllib.parse.urlencode(query)}").get("lines"):
+            return []
+    return [f"filtering by product {product!r} returns no line of the run"]
+
+
 def evidence(
     stage: str,
     failure: Mapping[str, Any],
@@ -367,6 +385,8 @@ def check_failed_run_drilldown(cfg: E2EConfig) -> None:
             raise E2EError(f"run {run.run_id}'s quality: {'; '.join(problems)}")
         report_bytes = _download_report(api, quality, stage, run.run_id)
         read = _await_logs(api, stage, run, pods)
+        if problems := product_log_problems(api.read, stage, run.run_id, product.id, read):
+            raise E2EError(f"run {run.run_id}'s logs through the API: {'; '.join(problems)}")
         href = next(r["href"] for r in quality["reports"] if r.get("href"))
         _check_refused(api, stage, run.run_id, href)
         log.info(evidence(stage, failure, quality, report_bytes, read, pods, api.refused))
