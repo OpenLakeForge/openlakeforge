@@ -240,8 +240,9 @@ class MetadataReconciler:
         """Create the entity with its marker, then PATCH what differs; nothing when equal.
 
         `create` is the full creation body; `owned` is what OLF keeps in step afterwards, in the shape a read
-        returns, `extension` the custom properties beside the marker, and `tags` the classification tag FQNs the
-        entity must hold (see `tag_operations` for what is removed), or None when its tags are not managed. A 409 on create means the crawler or a concurrent deploy got
+        returns, `extension` the custom properties beside the marker, and `tags` the classification tag FQNs
+        the entity must hold (see `tag_operations` for what is removed), or None when its tags are not managed.
+        A 409 on create means the crawler or a concurrent deploy got
         there first, so it is patched. After a write the entity is read back: OpenMetadata answers 200 to a
         field it ignores (`lifecycleStage`), so a 200 alone is not taken as success.
         """

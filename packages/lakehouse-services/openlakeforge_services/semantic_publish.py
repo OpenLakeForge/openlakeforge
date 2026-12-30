@@ -394,9 +394,7 @@ class SemanticPublisher:
                 found[table["id"]] = table_fqn
         return found, absent
 
-    def _lineage_changes(
-        self, metric_id: str, sources: Mapping[str, str]
-    ) -> tuple[list[str], list[tuple[str, str]]]:
+    def _lineage_changes(self, metric_id: str, sources: Mapping[str, str]) -> tuple[list[str], list[tuple[str, str]]]:
         """The ids of the source tables with no edge to the metric, and the `(id, FQN)` of the tables whose edge the
         deploy wrote and Git no longer declares."""
         graph = self._client.request(
