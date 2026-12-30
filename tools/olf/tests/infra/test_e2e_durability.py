@@ -259,7 +259,9 @@ def test_an_upgrade_that_activates_a_new_revision_loses_nothing() -> None:
     assert durability.verify(baseline, after) == []
 
 
-@pytest.mark.parametrize(("env", "via"), [("local", "port-forward"), ("onprem", "port-forward"), ("scaleway", "direct"), ("ovhcloud", "direct")])
+@pytest.mark.parametrize(
+    ("env", "via"), [("local", "port-forward"), ("onprem", "port-forward"), ("scaleway", "direct"), ("ovhcloud", "direct")]
+)
 def test_a_managed_store_is_listed_at_its_endpoint(monkeypatch: pytest.MonkeyPatch, env: str, via: str) -> None:
     opened: list[tuple[str, str]] = []
 

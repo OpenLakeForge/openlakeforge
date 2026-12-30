@@ -42,7 +42,8 @@ def external_store(provider_contracts: Mapping[str, Any]) -> Mapping[str, Any] |
     forward to and gives every stage the same key; None for SeaweedFS. Cloud contracts look the same, so ask only
     on an environment that can run SeaweedFS."""
     stages: Mapping[str, Any] = provider_contracts.get("stages") or {}
-    storage: Mapping[str, Any] = next(iter(stages.values()), {}).get("storage") or {}
+    first: Mapping[str, Any] = next(iter(stages.values()), {})
+    storage: Mapping[str, Any] = first.get("storage") or {}
     return storage if storage.get("endpoint") and not storage.get("s3_service_name") else None
 
 
