@@ -167,7 +167,7 @@ def test_check_image_source_pins_flags_edited_source_without_repin(tmp_path: Pat
     result = _readiness._check_image_source_pins(root, catalog)
     assert not result.ok
     assert "superset" in result.detail
-    assert "republish" in result.detail
+    assert "image_sources_pending" in result.detail
 
 
 def test_check_image_source_pins_ignores_a_readme_edit(tmp_path: Path) -> None:
