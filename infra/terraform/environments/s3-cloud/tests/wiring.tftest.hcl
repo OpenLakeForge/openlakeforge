@@ -470,6 +470,16 @@ run "a_published_domain_signs_in_through_dex_behind_the_perimeter" {
     condition     = output.provider_contracts.shared.identity.implementation == "identity.oidc" && output.provider_contracts.shared.identity.adapter == "dex"
     error_message = "the identity binding names the Dex issuer"
   }
+
+  assert {
+    condition = (
+      [for ref in keys(local.ingress_routes) : ref if endswith(ref, "/query") || endswith(ref, "/query_api")] == ["stage/dev/query", "stage/dev/query_api", "stage/prod/query", "stage/prod/query_api"]
+      && alltrue([for ref, route in local.ingress_routes : route.group != "" if endswith(ref, "/query") || endswith(ref, "/query_api")])
+      && local.ingress_routes["stage/dev/query_api"].host == "trino-dev.data.example.com"
+      && local.ingress_routes["stage/dev/query_api"].path == "/v1"
+    )
+    error_message = "each stage's Trino host and its /v1 path are routed, and both are behind the perimeter"
+  }
 }
 
 # spec.access.portal.enabled false: static pages stand in for the portal; the perimeter contract must still list
@@ -577,6 +587,11 @@ run "a_published_domain_with_an_external_issuer_has_the_api_discover_it" {
       && jsondecode(module.platform_api[0].settings_json).anonymous_role == null
     )
     error_message = "an external issuer is discovered at its public URL, with its own olf-cli client id and no anonymous role"
+  }
+
+  assert {
+    condition     = !anytrue([for ref in keys(local.ingress_routes) : endswith(ref, "/query_api")])
+    error_message = "without Dex, Trino's /v1 path has no route of its own"
   }
 }
 
