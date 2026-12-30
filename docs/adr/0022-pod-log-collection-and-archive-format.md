@@ -119,15 +119,17 @@ rules and only warns when they are refused, so `retention_supported` stays
 `modules/storage/ovhcloud-object-storage` and `modules/storage/aws-s3`.
 
 On SeaweedFS 4.59 (checked 2026-12-30), a lifecycle rule put through the S3 API
-is stored and creates no TTL. `weed admin` with a `weed worker` (job
-`s3_lifecycle`) applies it, as does the shell's `s3.lifecycle.run-shard` by
-hand; the local adapter runs none of them. The check moved objects' recorded
+is stored and, by default, creates no TTL. `weed admin` with a `weed worker`
+(job `s3_lifecycle`) applies it, as does the shell's `s3.lifecycle.run-shard`
+by hand; the local adapter runs none of them. The check moved objects' recorded
 times two days back instead of waiting: the hand run removed those under the
-prefix, one written before the rule included. The path TTL stays, because it
-works today and switching brings nothing by itself. Switching would be worth it
-if the admin and worker were deployed anyway, or if the TTL's limits began to
-matter: objects already stored, a changed `retention_days`, the v1 objects and
-the rounding above 255 days.
+prefix, one written before the rule included. A per-bucket switch
+(`s3.bucket.lifecycle.fastpath`, off by default) makes later writes carry the
+rule's days as a TTL, which the path TTL already does. The path TTL stays,
+because it works today and switching brings nothing by itself. Switching would
+be worth it if the admin and worker were deployed anyway, or if the TTL's
+limits began to matter: objects already stored, a changed `retention_days`, the
+v1 objects and the rounding above 255 days.
 
 **D7. A read of the archive is bounded by what it lists, fetches and holds, and
 returns exactly what a sequential read would.** A v2 read lists only the hour

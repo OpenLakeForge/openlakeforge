@@ -140,8 +140,8 @@ prefix expires that many days after it was written. Four limits:
 - The rule reaches only objects written after it is set. Changing `retention_days` does not shorten the life of
   objects already stored.
 - Objects under `k8s/` (the layout written before the collector) have no rule and are never expired.
-- SeaweedFS stores an S3 lifecycle rule but creates no TTL from it. Only its admin and worker, which are not deployed,
-  apply it (checked on 4.59, 2026-12-30), so the archive does not use one.
+- SeaweedFS stores an S3 lifecycle rule but by default creates no TTL from it. Its admin and worker, which are not
+  deployed, are what apply it (checked on 4.59, 2026-12-30), so the archive does not use one.
 - A path TTL counts at most 255 of a unit. Above 255 days the rule is in whole weeks, months (30 days) or years (365
   days): exact where the days divide (365 is `1y`, 3650 is `10y`), otherwise rounded up to the nearest one. An object
   is then kept up to 6 days longer than asked up to 1785 days, and up to 29 days longer above that (256 is `37w`, 259
