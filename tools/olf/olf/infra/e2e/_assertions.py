@@ -249,7 +249,7 @@ def stale_tag_problems(first: Mapping[str, str], second: Mapping[str, str]) -> l
     for held, tag in ((first, "PII.NonSensitive"), (second, "Tier.Tier5")):
         if held.get(tag) != "ingestion-bot":
             problems.append(
-                f"the {tag} ingestion-bot added has appliedBy {held.get(tag)!r}; it must stay, recorded as ingestion-bot"
+                f"the {tag} ingestion-bot added has appliedBy {held.get(tag)!r}; it must stay, under that name"
             )
     return problems
 
