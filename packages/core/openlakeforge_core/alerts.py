@@ -572,9 +572,7 @@ def _observe(signal: Signal, policy: Mapping[str, ResolvedPolicy]) -> list[_Obse
         reason = signal.reason if signal.reason in _REASONS else _DEFAULT_REASON[kind]
         if kind is AlertKind.SLA_BREACH and _is_breach_cause(signal.reason):
             reason = f"{_DEFAULT_REASON[kind]}: {signal.reason}"
-        unjudged = (
-            kind is AlertKind.SLA_BREACH and health is HealthState.UNKNOWN and signal.reason in _SLA_FAULT_CAUSES
-        )
+        unjudged = kind is AlertKind.SLA_BREACH and health is HealthState.UNKNOWN and signal.reason in _SLA_FAULT_CAUSES
         if unjudged:
             reason = f"{_SLA_UNJUDGED}: {signal.reason}"
         if kind is AlertKind.SERVICE_DEGRADED:
