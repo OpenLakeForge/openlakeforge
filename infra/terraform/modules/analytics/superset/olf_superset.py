@@ -69,6 +69,31 @@ def _sign_in_scope(cfg: dict) -> str:
     return f"{cfg['scope']} federated:id {TRINO_AUDIENCE} audience:server:client_id:{cfg['client_id']}"
 
 
+def _endpoints(cfg: dict) -> dict:
+    """Authlib's view of the issuer.
+
+    A deployed issuer has an in-cluster Service (`internal_url`): the browser is
+    sent to the public authorize URL, while the pod's own calls (code exchange,
+    keys, userinfo) go to the Service, so they need neither the public name's
+    DNS nor its CA. Discovery names only public URLs, so Authlib is told the
+    issuer instead, and checks the ID token's `iss` against it. An external
+    issuer is publicly reachable and trusted, so it is discovered as is.
+    """
+    issuer = cfg["issuer_url"].rstrip("/")
+    internal = (cfg.get("internal_url") or "").rstrip("/")
+    if not internal:
+        return {"server_metadata_url": f"{issuer}/.well-known/openid-configuration"}
+    return {
+        "issuer": issuer,
+        "authorize_url": f"{issuer}/auth",
+        "access_token_url": f"{internal}/token",
+        "jwks_uri": f"{internal}/keys",
+        "userinfo_endpoint": f"{internal}/userinfo",
+        # Discovery would say this; without it Authlib also takes an ES256 ID token.
+        "id_token_signing_alg_values_supported": ["RS256"],
+    }
+
+
 def settings(cfg: dict, client_secret: str) -> dict:
     issuer = cfg["issuer_url"].rstrip("/")
     return {
@@ -85,7 +110,7 @@ def settings(cfg: dict, client_secret: str) -> dict:
                 "remote_app": {
                     "client_id": cfg["client_id"],
                     "client_secret": client_secret,
-                    "server_metadata_url": f"{issuer}/.well-known/openid-configuration",
+                    **_endpoints(cfg),
                     "api_base_url": issuer,
                     "client_kwargs": {"scope": _sign_in_scope(cfg)},
                 },
@@ -109,10 +134,13 @@ def settings(cfg: dict, client_secret: str) -> dict:
 def trino_settings(cfg: dict, client_secret: str) -> dict:
     """Superset's per-user Trino sign-in on the same client as the login (ADR 0019 section 9)."""
     issuer = cfg["issuer_url"].rstrip("/")
+    # Superset's server makes the token request, the browser the authorization one.
+    token_base = (cfg.get("internal_url") or issuer).rstrip("/")
     return {
-        # The issuer resolves to an address inside the cluster, which Superset 7 refuses for a database's
-        # OAuth2 endpoints (Superset 6.1 had no such check), so no token would ever be refreshed. Only an
-        # Admin can edit a database connection, which is who this check guards against.
+        # The issuer's Service, and on a local cluster its public name, are addresses inside the cluster,
+        # which Superset 7 refuses for a database's OAuth2 endpoints (Superset 6.1 had no such check), so
+        # no token would ever be refreshed. Only an Admin can edit a database connection, which is who
+        # this check guards against.
         "DATABASE_OAUTH2_ALLOW_INTERNAL_HOSTS": True,
         "DATABASE_OAUTH2_CLIENTS": {
             "Trino": {
@@ -120,7 +148,7 @@ def trino_settings(cfg: dict, client_secret: str) -> dict:
                 "secret": client_secret,
                 "scope": f"openid email groups federated:id offline_access {TRINO_AUDIENCE}",
                 "authorization_request_uri": f"{issuer}/auth",
-                "token_request_uri": f"{issuer}/token",
+                "token_request_uri": f"{token_base}/token",
                 "request_content_type": "data",  # Dex takes a form body, not JSON
             }
         },

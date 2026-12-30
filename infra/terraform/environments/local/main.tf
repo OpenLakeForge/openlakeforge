@@ -792,9 +792,10 @@ module "perimeter" {
   github_organization = try(var.identity_github.organization, null)
 }
 
-# Pods reach <scheme>://<service>.<base_domain> through Traefik and, over
-# HTTPS, trust the local CA, so a back-channel call sees the same URL (and
-# token `iss`) as a browser. ADR 0013.
+# OpenMetadata still calls the issuer by its public URL (its code exchange
+# follows the discovery document), so the name resolves to Traefik and, over
+# HTTPS, the server trusts the local CA. Every other consumer uses the issuer's
+# Service (internal_url). ADR 0013, decision 8.
 module "in_cluster_resolution" {
   source = "../../modules/access/in-cluster-resolution"
   count  = local.access_enabled ? 1 : 0
@@ -802,7 +803,7 @@ module "in_cluster_resolution" {
   namespace   = kubernetes_namespace_v1.shared.metadata[0].name
   base_domain = local.base_domain
   # The gateway of each stage mounts the root, in the query namespace it runs in.
-  trust_namespaces = concat(values(local.stage_namespaces), [for query in module.duckdb_stage : query.namespace])
+  trust_namespaces = [for query in module.duckdb_stage : query.namespace]
   # `external`: the public name belongs to the customer's edge (and, under the
   # e2e fixture, to test_edge), not to Traefik, which serves no TLS. Never without a
   # foundation: on a customer cluster the CoreDNS Corefile is theirs.
@@ -810,11 +811,10 @@ module "in_cluster_resolution" {
   ingress_service_name = var.access_tls == "external" && var.access_test_edge ? module.traefik[0].test_edge_service_name : "traefik"
   trust_namespace_uids = concat(
     [kubernetes_namespace_v1.shared.metadata[0].uid],
-    [for ns in kubernetes_namespace_v1.stage : ns.metadata[0].uid],
     [for query in module.duckdb_stage : query.namespace_uid],
   )
 
-  # Not on Traefik: the CoreDNS rewrite only names its Service, and Superset
+  # Not on Traefik: the CoreDNS rewrite only names its Service, and OpenMetadata
   # and Dex mount olf-local-ca, which this module publishes. Waiting on Traefik,
   # which waits on their routes, left a fresh cluster waiting forever.
   depends_on = [module.cert_manager]
@@ -1003,7 +1003,7 @@ module "superset" {
     client_id         = local.identity_oidc.clients.superset.client_id
     secret_ref        = local.identity_oidc.clients.superset.secret_ref
     secret_namespace  = kubernetes_namespace_v1.shared.metadata[0].name
-    ca_configmap_name = "olf-local-ca" # the fixed name in_cluster_resolution publishes
+    internal_url      = local.identity_oidc.internal_url
 
     database_redirect_uri = "${local.route_scheme}://superset-${each.key}.${local.base_domain}/api/v1/database/oauth2/"
     people_catalog        = "lakehouse_${each.key}"
@@ -1111,11 +1111,6 @@ locals {
   # ipBlock cannot name a host, so profile-driven egress is any address on the
   # port the profile names (F23).
   test_edge_pods = { "app.kubernetes.io/name" = "traefik", "app.kubernetes.io/instance" = "edge-olf-system" }
-  # F4's stage source: the stage pods that call a public route (`olf check flows` requires it to name pods).
-  ingress_callers = one([
-    for f in local.network_flows.flows : f.from.pods
-    if f.id == "F4" && try(f.from.scope, "") == "stage"
-  ])
   profile_flows = concat(
     var.identity_issuer == "external" ? [{
       id = "F23"
@@ -1129,16 +1124,9 @@ locals {
     }] : [],
     # The e2e edge is not a workload, so it has no policy of its own; the rows below
     # let callers of the public name reach it (the CoreDNS rewrite points the name
-    # at it) and let it reach Traefik, as F4 does for Traefik itself. A stage
-    # reaches it from F4's pods only, since it forwards to the Dex route too.
+    # at it) and let it reach Traefik, as F4 does for Traefik itself. No stage
+    # pod calls the public name, and the edge forwards to the Dex route too.
     [for row in [
-      {
-        id    = "F-edge-stage"
-        from  = { scope = "stage", pods = local.ingress_callers }
-        to    = { scope = "shared", pods = local.test_edge_pods }
-        ports = [8443]
-        tag   = "T"
-      },
       {
         id    = "F-edge-governance"
         from  = { scope = "shared", pods = { "app.kubernetes.io/name" = "openmetadata", "app.kubernetes.io/instance" = "openmetadata" } }
@@ -1157,11 +1145,8 @@ locals {
     # F55: a customer cluster has no CoreDNS rewrite, so the issuer's public URL leads to the address the customer's
     # DNS gives it: a node serving Traefik's hostPort, or whatever stands in front. F4 names only Traefik's pod.
     [for row in [{
-      id = "F55"
-      from = [
-        { scope = "stage", pods = local.ingress_callers },
-        { scope = "shared", pods = local.network_flows.workloads.openmetadata },
-      ]
+      id    = "F55"
+      from  = { scope = "shared", pods = local.network_flows.workloads.openmetadata }
       to    = { scope = "any" }
       ports = [var.access_tls == "none" ? 80 : 443]
       tag   = "T"

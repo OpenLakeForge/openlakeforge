@@ -430,14 +430,32 @@ def test_a_negative_probe_retries_only_its_control_ports(monkeypatch: pytest.Mon
     assert attempts.count(5432) == 4
 
 
-def test_only_named_stage_pods_reach_the_ingress_and_run_pods_are_not_among_them() -> None:
-    callers, ports = _network.ingress_callers(FLOWS)
+def _with_a_stage_caller() -> dict:
+    """The flow file plus a stage row to the ingress, for the allowed side of the check."""
+    row = {
+        "id": "F4",
+        "from": {"scope": "stage", "pods": {"app": "superset"}},
+        "to": {"scope": "shared", "pods": FLOWS["workloads"]["traefik"]},
+        "ports": [8443, 8000],
+    }
+    return {**FLOWS, "flows": [*FLOWS["flows"], row]}
+
+
+def test_no_stage_pod_reaches_the_ingress_and_only_superset_web_reaches_dex_from_a_stage() -> None:
+    assert _network.ingress_callers(FLOWS) == ([], [8443, 8000])
+    dex = FLOWS["workloads"]["dex"]
+    sources = [s for row in FLOWS["flows"] if row["to"].get("pods") == dex for s in row["from"] if "scope" in s]
+    assert [s for s in sources if s["scope"] == "stage"] == [{"scope": "stage", "pods": {"app": "superset"}}]
+
+
+def test_named_stage_pods_are_probed_as_callers_and_run_pods_are_not_among_them() -> None:
+    callers, ports = _network.ingress_callers(_with_a_stage_caller())
     assert callers == [{"app": "superset"}]
     assert ports == [8443, 8000]
     assert not any(labels.items() <= _network.RUN_POD_LABELS.items() for labels in callers)
 
 
-def test_a_run_pod_reaching_the_ingress_is_a_breach_and_an_f4_pod_that_cannot_is_a_failure(
+def test_a_run_pod_reaching_the_ingress_is_a_breach_and_a_named_pod_that_cannot_is_a_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     @contextlib.contextmanager
@@ -450,16 +468,24 @@ def test_a_run_pod_reaching_the_ingress_is_a_breach_and_an_f4_pod_that_cannot_is
     cfg = SimpleNamespace(
         namespace="olf-dev", platform_namespace="olf-system", log_collector_namespace="olf-log-collector", environ={}
     )
+    named = _with_a_stage_caller()
 
     monkeypatch.setattr(_network, "_connect", lambda _c, _ns, pod, _ip, _port: 28 if pod == "run" else 0)
-    _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
+    _network.check_ingress_callers(cfg, named)  # type: ignore[arg-type]
 
     monkeypatch.setattr(_network, "_connect", lambda *_a: 0)
     with pytest.raises(E2EError, match=r"olf-dev\[app.kubernetes.io/component=run_worker\] -> traefik"):
-        _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
+        _network.check_ingress_callers(cfg, named)  # type: ignore[arg-type]
 
     monkeypatch.setattr(_network, "_connect", lambda *_a: 28)
     with pytest.raises(E2EError, match=r"control olf-dev\[app=superset\] -> traefik"):
+        _network.check_ingress_callers(cfg, named)  # type: ignore[arg-type]
+
+    # Without a stage caller a refusal is a drop, and a connect is still a breach.
+    monkeypatch.setattr(_network, "_connect", lambda *_a: 7)
+    _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
+    monkeypatch.setattr(_network, "_connect", lambda *_a: 0)
+    with pytest.raises(E2EError, match=r"run_worker\] -> traefik"):
         _network.check_ingress_callers(cfg, FLOWS)  # type: ignore[arg-type]
 
 

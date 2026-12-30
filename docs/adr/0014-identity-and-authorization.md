@@ -251,6 +251,8 @@ documents, and the e2e checks each one names.
 - 2026-11-04 (#799): D7, D8: the Dex audience and the ID token on `/api` only.
 - 2026-11-09 (#983): D2: the Dex `trino` client is removed.
 - 2026-11-11 (#991): D2 gains `internal_url`; D7's verification uses it.
+- 2026-12-30 (#1092): Superset uses `internal_url`: it is given the issuer's
+  endpoints instead of discovering them.
 - 2026-11-23: D10: sign-out ends the perimeter session only.
 - 2026-12-08 (#1673): D5: an unpublished `*.localhost` access on `scaleway` and
   `ovhcloud` needs no `spec.identity`.

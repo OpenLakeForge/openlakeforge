@@ -15,6 +15,13 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
+## [Unreleased]
+
+### Changed
+
+- Superset's own sign-in and its per-user Trino token request now reach Dex at its in-cluster Service, so its pods no
+  longer need the issuer's public name or the local CA, and stage namespaces no longer receive `olf-local-ca`.
+
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in
