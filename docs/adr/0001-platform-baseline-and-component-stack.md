@@ -87,14 +87,19 @@ already carries `psycopg2`), so startup never depends on a package index. The
 sign-in and per-user Trino settings are deployment configuration, a ConfigMap
 file the Superset module mounts. Superset connects to Trino with `allow_dml: false`, holds no
 copy of the data, and uses the platform PostgreSQL for metadata and a
-chart-managed Redis for cache and workers. Enforced by:
+chart-managed Redis for its cache. It runs no Celery worker: alerts, reports,
+thumbnails and async queries are off, so nothing would give one a task.
+Enforced by: `infra/helm/values/local/superset.yaml`,
 `images/superset/Dockerfile`, `infra/terraform/modules/analytics/superset/olf_superset.py` and the database template in
 `tools/olf/olf/common/scaffold/_templates.py`.
 
 **D9. Slim and Full are the two supported footprints from one codebase.** Slim
 is the core path; Full adds OpenMetadata and Superset. The optional layers
 change nothing about ingestion to Gold, and e2e assertions for a disabled
-layer are skipped, not failed. Enforced by: the `slim` and `full` presets in
+layer are skipped, not failed. Neither preset scales a service to zero or stops
+it for quiet hours; which services stay running, and why, is in
+[Services that stay running](../reference/deployment-profile.md#services-that-stay-running).
+Enforced by: the `slim` and `full` presets in
 `tools/olf/olf/common/profile.py`. A Slim stack deploys no Trino when
 nothing reads through it: analytics and governance off on every enabled stage,
 neither `spec.query.engine` nor `spec.compute.engine` is `trino`, and the
@@ -156,3 +161,4 @@ Enforced by: `olf check components`.
   whichever the store allows.
 - 2026-12-27 (#173): D6: table maintenance has its own engine setting; Floe no
   longer does it.
+- 2026-12-31 (#172): D8: no Superset Celery worker runs. D9: no scale-to-zero.

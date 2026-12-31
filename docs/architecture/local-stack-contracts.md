@@ -156,7 +156,7 @@ http://superset.olf-<stage>:8088
 ```
 
 Superset uses the shared PostgreSQL service for metadata and chart-managed Redis
-for local cache and worker support. Report assets are not seeded by
+for its cache. It runs no Celery worker. Report assets are not seeded by
 Terraform bootstrap. They are source-controlled under
 `lakehouse_code/dashboards/superset/<dashboard>/` and imported through the
 Superset REST API by the local/CD report deployment step.

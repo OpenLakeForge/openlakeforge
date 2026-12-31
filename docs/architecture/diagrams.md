@@ -9,16 +9,16 @@ They use the official Kubernetes icon language and complement the
 [Architecture](overview.md) page, which shows *what* the platform does; these
 show *how* it runs.
 
-| **35** | **1+N** | **6** | **0** |
+| **33** | **1+N** | **6** | **0** |
 | --- | --- | --- | --- |
-| pods at steady state — Full preset, DEV + PROD, identity on, default two-worker kind cluster: 26 Deployments, 7 StatefulSets, 2 DaemonSet pods | nested ephemeral Kubernetes Jobs per ingestion run — one run pod, one Floe Job per domain | providers sharing one contract — local, on-prem, AWS, Azure, Scaleway, OVHcloud | run/Floe pods between runs (Gold runs in Trino) |
+| pods at steady state — Full preset, DEV + PROD, identity on, default two-worker kind cluster: 24 Deployments, 7 StatefulSets, 2 DaemonSet pods | nested ephemeral Kubernetes Jobs per ingestion run — one run pod, one Floe Job per domain | providers sharing one contract — local, on-prem, AWS, Azure, Scaleway, OVHcloud | run/Floe pods between runs (Gold runs in Trino) |
 
 ### Reading key — used identically in every chart
 
 | Signal | Means |
 | --- | --- |
 | Blue heptagon icon | Kubernetes workload — the badge names the kind (`deploy`, `sts`, `svc`, `secret`) |
-| **Purple icon / dashed purple border** | **On-demand Job or CronJob** — created by something other than a Deployment, and never counted in the 35 |
+| **Purple icon / dashed purple border** | **On-demand Job or CronJob** — created by something other than a Deployment, and never counted in the 33 |
 | Green box | Long-lived service, grouped by Helm release |
 | Blue box / badge | Control plane — Terraform, contracts, `olf` |
 | Cylinder | Bucket or datastore; bronze / grey / amber follow the medallion layers |
@@ -50,15 +50,15 @@ show *how* it runs.
 *Every pod across the deployment's namespaces, grouped by service — counted from this repo's Terraform
 modules and Helm values (`infra/terraform/environments/local/main.tf`, `infra/helm/values/local/`).*
 
-35 pods run at steady state for the Full preset with DEV and PROD and
+33 pods run at steady state for the Full preset with DEV and PROD and
 `spec.identity` set (the shape of `openlakeforge.conformance.yaml`), on the
 default kind cluster: one control-plane node and two workers
 (`infra/kind/local/kind-cluster.yaml`). Per stage,
 Dagster runs three (webserver, daemon, and the merged `openlakeforge-dagster`
-code server loading `lakehouse_code.pipelines.definitions`) and Superset runs three (node,
-worker and Redis); the Dagster and Superset modules are instantiated once per
+code server loading `lakehouse_code.pipelines.definitions`) and Superset runs two (node
+and Redis; its Celery worker Deployment is at zero replicas); the Dagster and Superset modules are instantiated once per
 enabled stage and per stage with analytics (`for_each` in
-`infra/terraform/environments/local/main.tf`), so DEV and PROD give 6 + 6.
+`infra/terraform/environments/local/main.tf`), so DEV and PROD give 6 + 4.
 Trino runs one coordinator per stage (`olf-<stage>`, #965), so DEV and PROD give 2;
 it is deliberately coordinator-only at the default `spec.query.size`, and each
 `small` coordinator requests 250m CPU and 2560Mi (limit 4Gi, `release/query-sizes.yaml`),
@@ -95,7 +95,7 @@ The ingress, the portal and the platform API request, all in `olf-system`
 How these compare with measured use is in
 [Requests against measured use](../reference/deployment-profile.md#requests-against-measured-use).
 
-The purple band underneath is everything that is *not* in that 35, split by what creates
+The purple band underneath is everything that is *not* in that 33, split by what creates
 it. **Per pipeline run**: the run pod and its Floe Jobs, TTL-collected within the hour,
 so ingestion scales to zero between runs — Gold is the exception, running as SQL inside
 the long-lived Trino coordinator above rather than in a Job. **Bootstrap**: ten groups of one-shot Jobs, twenty for one stage on the local Full

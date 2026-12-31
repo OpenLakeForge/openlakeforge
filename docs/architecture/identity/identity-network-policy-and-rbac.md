@@ -30,7 +30,7 @@ namespace.
 | Namespace | Holds | Baseline | Isolation |
 | --- | --- | --- | --- |
 | `olf-system` | PostgreSQL, SeaweedFS (master, volume, filer, S3), Polaris, Dex, oauth2-proxy (one per role floor), the portal, the platform API, Traefik, cert-manager (controller, webhook, cainjector), OpenMetadata, OpenSearch, Prometheus and kube-state-metrics when metrics are on, and the bootstrap Jobs and CronJobs | the listed workloads are denied both ways, with DNS | Per-workload allow rows; unlisted pods are unisolated |
-| `olf-<stage>` | Dagster webserver, daemon, code server, run pods and Floe Jobs; Superset (web, worker, Redis, init Job); the stage's Trino coordinator; the stage Secrets | default-deny both ways, DNS, intra-namespace | The whole namespace is one trust domain |
+| `olf-<stage>` | Dagster webserver, daemon, code server, run pods and Floe Jobs; Superset (web, Redis, init Job); the stage's Trino coordinator; the stage Secrets | default-deny both ways, DNS, intra-namespace | The whole namespace is one trust domain |
 | `olf-log-collector` | the log collector (DaemonSet, hostPath, root); a flow row names it by the `log-collector` scope | the collector is denied both ways, with DNS | Per-workload allow rows (F37, F42) |
 | `agent-sandbox-system` | the agent-sandbox controller, only with `spec.query.engine: duckdb`; a flow row names it by the `agent-sandbox` scope | default-deny both ways, and the controller is denied both ways, with DNS | Per-workload allow row (F56) |
 | `kube-system` | CoreDNS (with the in-cluster-resolution Corefile), kube-proxy, kindnet | unmanaged | Exception |
@@ -41,8 +41,8 @@ Jobs carry `openlakeforge.io/job=<name>`. Selectors per workload (`name` is
 `name=seaweedfs` plus `component`; Polaris `name=polaris`; Trino
 `name=trino,component=coordinator`; Dex `name=dex`; Traefik `name=traefik`;
 cert-manager `component` in `controller|webhook|cainjector`; OpenMetadata
-`name=openmetadata`; OpenSearch `name=opensearch`; Superset `app=superset`,
-`app=superset-worker`; Dagster `name=dagster` with `component` (webserver,
+`name=openmetadata`; OpenSearch `name=opensearch`; Superset `app=superset`;
+Dagster `name=dagster` with `component` (webserver,
 daemon) and `name=dagster-user-deployments`; the oauth2-proxy floors the
 constant label `openlakeforge.io/workload=oauth2-proxy`, because their names
 differ. A chart pod is matched with its `instance` label as well, so a Job that
@@ -78,7 +78,7 @@ are not reused.
 | F13 | the role-sync CronJob; OpenMetadata itself | OpenMetadata | 8585 | `pipelineServiceClientConfig` (`metadataApiEndpoint`); the server's own Service, needed only if the CNI does not hairpin it |
 | F14 | OpenMetadata | Superset (stage) | 8088 | `superset_url` registered by `olf`'s bootstrap |
 | F15 | OpenMetadata | OpenSearch | 9200 | `elasticsearch.host` in `openmetadata.yaml` |
-| F16 | Superset web, worker, init Job | Redis (stage) | 6379 | intra-namespace, no row |
+| F16 | Superset web, init Job | Redis (stage) | 6379 | intra-namespace, no row |
 | F17 | SeaweedFS pods among themselves; the bucket and retention Jobs and the upload cleanup CronJob | master 9333, 19333; filer 8888, 18888; volume 8080, 18080; S3 8333 | those | chart Services; the `bucket` and `object_retention` Jobs (both `openlakeforge.io/job=bucket-bootstrap`) wait on 9333 and 8888 and run `weed shell`, as does the daily `seaweedfs-upload-cleanup` CronJob, which removes multipart uploads unfinished for 7 days |
 | F19 | the Polaris metastore bootstrap Job | Polaris | 8181 | `metastore-bootstrap.sh.tftpl`: its first step probes the token endpoint |
 | F20 | the credential Jobs (`dex-credentials`, `postgresql-credentials`, `perimeter-cookie-secret`, `publish-local-ca`); the stage namespaces (the Dagster daemon and run pods create Jobs); OpenMetadata (creates ingestion Jobs); Traefik; cert-manager (three, and the `startupapicheck` Job); the platform API (its service probes and TokenReviews); each stage's query gateway (its claims) | kube-apiserver | 443 (Service) and 6443 (the endpoint) | the RBAC below; whether the Service address, the endpoint or both reach the policy depends on DNAT order, so both are allowed |

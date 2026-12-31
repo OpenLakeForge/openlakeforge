@@ -1,6 +1,6 @@
 # Apache Superset BI service for the local kind cluster.
 # PostgreSQL is provided by the shared PostgreSQL module; Redis remains
-# chart-managed for local cache and worker support.
+# chart-managed for Superset's cache.
 
 # The image's own `superset` user (uid 1000 in apache/superset, which owns
 # HOME=/app/superset_home); the chart's default is root.
@@ -103,8 +103,10 @@ supersetNode:
     limits:
       memory: 1Gi
 
+# No Celery worker: alerts, reports, thumbnails, global async queries and per-database async queries are all off, so
+# nothing would give it a task. The chart has no switch that removes its Deployment, so it stays at zero replicas,
+# without init containers, and keeps a restricted pod template for Pod Security admission.
 supersetWorker:
-  # Pod Security restricted (#1727), as supersetNode.
   podSecurityContext:
     runAsNonRoot: true
     seccompProfile:
@@ -114,41 +116,10 @@ supersetWorker:
     capabilities:
       drop:
         - ALL
-  initContainers:
-    - name: wait-for-postgres
-      image: "{{ .Values.initImage.repository }}:{{ .Values.initImage.tag }}"
-      imagePullPolicy: "{{ .Values.initImage.pullPolicy }}"
-      envFrom:
-        - secretRef:
-            name: "{{ tpl .Values.envFromSecret . }}"
-      command:
-        - /bin/sh
-        - -c
-        - dockerize -wait "tcp://$DB_HOST:$DB_PORT" -wait "tcp://$REDIS_HOST:$REDIS_PORT" -timeout 120s
-      securityContext:
-        allowPrivilegeEscalation: false
-        capabilities:
-          drop:
-            - ALL
-      resources:
-        limits:
-          memory: "256Mi"
-        requests:
-          cpu: "150m"
-          memory: "128Mi"
+  initContainers: []
   replicas:
     enabled: true
-    replicaCount: 1
-  command:
-    - /bin/sh
-    - -c
-    - ". /app/pythonpath/superset_bootstrap.sh; celery --app=superset.tasks.celery_app:app worker --pool=solo --concurrency=1"
-  resources:
-    requests:
-      cpu: 150m
-      memory: 640Mi
-    limits:
-      memory: 1Gi
+    replicaCount: 0
 
 supersetCeleryBeat:
   enabled: false
