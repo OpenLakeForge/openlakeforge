@@ -175,8 +175,8 @@ Enforced, for what is built, by:
   mutation; lifecycle commands consume it, not flags.
 - The local and s3-cloud (Scaleway, OVHcloud) roots give each stage its own
   Trino at its own size (ADR 0019 D8); AWS and Azure render one shared Trino.
-  The node pool of Scaleway and OVHcloud follows the largest enabled stage's
-  size.
+  On Scaleway and OVHcloud, a node type or count that `spec.cluster.nodes` does
+  not set follows the largest enabled stage's size.
 - Every `query.size` is one coordinator; workers wait for coordinator network
   flows and fault-tolerant execution (#324). `medium` and `large` are
   provisional until measured.
