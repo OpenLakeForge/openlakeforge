@@ -98,6 +98,37 @@ def release_compatibility_matrix(
         typer.echo(rendered, nl=False)
 
 
+@app.command("prepare")
+def release_prepare(
+    version: str = typer.Argument(..., help="The release to prepare, e.g. 0.10.0-beta.1 or 0.10.0."),
+) -> None:
+    """Make every mechanical edit of a release-preparation pull request. Commits, tags and pushes nothing."""
+    import datetime
+
+    from olf.common.release._manifest import ReleaseError
+    from olf.common.release._prepare import prepare_release
+
+    root = config.repo_root()
+    tools = Toolkit.default()
+
+    def lock(project: Path) -> None:
+        uv = str(tools.resolver.resolve("uv"))
+        tools.runner.run([uv, "lock", "--project", str(project)], cwd=root, stream_output=True)
+
+    try:
+        changed = prepare_release(root, version, today=datetime.date.today(), lock=lock)
+    except (ReleaseError, DeploymentError) as exc:
+        raise typer.Exit(code=fail(str(exc))) from exc
+
+    typer.echo("Changed:\n" + "\n".join(f"  {path}" for path in changed))
+    typer.echo(
+        f"\nLeft for you:\n"
+        f"  1. In CHANGELOG.md, write the summary and the migration notes of {version}.\n"
+        f"  2. Run `olf check all`, then open the pull request.\n"
+        f"  3. After the merge, follow docs/release/releasing.md from step 3."
+    )
+
+
 @app.command("check")
 def release_check(
     catalog: str = typer.Option("release/component-catalog.yaml", "--catalog", help="Path to the component catalog."),

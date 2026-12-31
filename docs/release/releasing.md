@@ -67,15 +67,21 @@ See [ADR 0008](../adr/0008-olf-owns-orchestration-and-toolchain.md).
    its publisher before the first release that contains it.
    `openlakeforge-runtime` also needs its own publisher before the first
    release containing the installed runtime package (#557).
-1. Update `release/component-catalog.yaml`'s `distribution.version` (and any
-   changed component versions/digests/lockfiles) in the same PR as the code
-   it describes. Run `uv run --project tools/olf --locked olf check all` locally.
+1. On a branch from `main`, run
+   `uv run --project tools/olf --locked olf release prepare <version>`, for
+   example `0.10.0-beta.1` or `0.10.0`. It writes the version into the catalog,
+   the packages and the pins between them, their `uv.lock` files and the install
+   commands of the docs, moves the `## [Unreleased]` entries of `CHANGELOG.md`
+   under `## [<version>] - <today>`, and re-renders the compatibility matrix. It
+   refuses a version that is not greater than the catalog's or an empty
+   "Unreleased" section, and it never commits, tags or pushes. Changed component
+   versions, digests and lockfiles stay in the PR of the code they describe.
    A change to `images/superset` needs no repin here: it merges with a
    `components.image_sources_pending.superset` entry (see
    [`images/superset`](../../images/superset/README.md)). The release pins the
    Superset image it builds in the published distribution, pending or not.
-2. Add a `## [<version>]` entry to `CHANGELOG.md` with migration notes,
-   replacing "Unreleased" with the release date.
+2. Write the summary and the migration notes of the new `CHANGELOG.md` entry,
+   run `uv run --project tools/olf --locked olf check all`, and open the PR.
 3. Merge to `main`. Confirm the latest run of
    `.github/workflows/checks.yml` is green on `main`. Its smoke is cancelled for
    a commit when newer ones land first: re-run that job, or release the newest.
@@ -105,6 +111,9 @@ See [ADR 0008](../adr/0008-olf-owns-orchestration-and-toolchain.md).
 - `distribution.version` isn't `<x.y.z>-alpha.<n>` or `<x.y.z>-beta.<n>`
   (published to PyPI as `<x.y.z>a<n>` / `<x.y.z>b<n>`), or (when `--tag` is
   passed) the tag doesn't match it.
+- A package version, a pin between our packages, a `uv.lock` entry of one, an
+  install command of the docs or the `CHANGELOG.md` heading doesn't name
+  `distribution.version`; the failure names the file.
 - Any catalog image under `components.images` is missing an `@sha256:...`
   digest, or (for images with a Helm deployment source) doesn't match the
   digest actually referenced under `infra/helm/values`.
