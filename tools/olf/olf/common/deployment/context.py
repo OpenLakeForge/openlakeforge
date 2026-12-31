@@ -122,7 +122,7 @@ def alert_receiver_secrets_variables(context: DeploymentContext) -> dict[str, st
 
 
 def query_variables(context: DeploymentContext) -> dict[str, str]:
-    """Each enabled stage's query size as its row of `release/query-sizes.yaml`, keyed by stage: the local root
+    """Each enabled stage's query size as its row of `release/query-sizes.yaml`, keyed by stage, for a root that
     renders one Trino per stage."""
     sizing = {
         stage.name.value: load_query_sizing(context.paths.distribution_root, stage.query_size).terraform_value()
@@ -136,12 +136,6 @@ def job_variables(context: DeploymentContext) -> dict[str, str]:
     """`spec.jobs.size` as its row of `release/job-sizes.yaml`; every stage's runs and Floe Jobs take it."""
     sizing = load_job_sizing(context.paths.distribution_root, context.topology.jobs_size).terraform_value()
     return {"job_sizing": json.dumps(sizing, sort_keys=True, separators=(",", ":"))}
-
-
-def shared_query_variables(context: DeploymentContext) -> dict[str, str]:
-    """The largest enabled stage's row of `release/query-sizes.yaml`, for a root that runs one shared Trino."""
-    sizing = load_query_sizing(context.paths.distribution_root, context.topology.query_size).terraform_value()
-    return {"query_sizing": json.dumps(sizing, sort_keys=True, separators=(",", ":"))}
 
 
 def identity_variables(context: DeploymentContext) -> dict[str, str]:

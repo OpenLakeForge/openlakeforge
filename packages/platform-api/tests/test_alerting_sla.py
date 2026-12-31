@@ -16,7 +16,7 @@ import yaml
 from _alerting_fakes import BASE, A, FakeBucket, FakeNotifier, _settings, _told, everything
 from _dagster_fakes import UNREACHABLE, ScheduledDagster, _age_only, _tags, product_run, product_schedule
 from _declared_fakes import publish_project
-from openlakeforge_core.alerts import AlertKind
+from openlakeforge_core.alerts import SLA_UNJUDGED_THRESHOLD, AlertKind
 from openlakeforge_services.dagster import DagsterClient
 
 from openlakeforge_platform_api.alerting.run import run_once
@@ -129,6 +129,15 @@ def test_a_stage_that_was_never_run_is_unknown_and_opens_no_incident(dagster: Sc
     _evaluate(bucket, f"{dagster.url}/graphql", notifier)
 
     assert [item for item in _told(notifier) if item[1] == "sla_breach"] == []
+
+
+def test_a_dagster_that_stays_unreadable_warns_for_the_stage_and_not_per_product(dagster: ScheduledDagster) -> None:
+    bucket, notifier = _published(), FakeNotifier()
+
+    for _ in range(SLA_UNJUDGED_THRESHOLD + 1):
+        _evaluate(bucket, UNREACHABLE, notifier)
+
+    assert _open_kinds(bucket) == [AlertKind.STAGE_UNREADABLE.value]
 
 
 def test_a_recovered_product_resolves_its_breach_with_a_notification(dagster: ScheduledDagster) -> None:

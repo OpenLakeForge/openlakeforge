@@ -158,12 +158,11 @@ resource "kubernetes_deployment_v1" "kube_state_metrics" {
             period_seconds        = 10
           }
 
-          # Starting values for four resources in a few namespaces; slice M-f
-          # measures and replaces them, as it does Prometheus's.
+          # The memory request covers the 24 h peak on `small`, 59 MiB.
           resources {
             requests = {
               cpu    = "10m"
-              memory = "32Mi"
+              memory = "64Mi"
             }
             limits = {
               cpu    = "100m"

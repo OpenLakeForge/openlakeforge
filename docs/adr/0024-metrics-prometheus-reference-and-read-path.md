@@ -107,7 +107,8 @@ reference](../reference/metrics.md#backend).
 
 **D9. `retention_days` defaults to 7 for every size and preset**, #332's
 value; the volumes are 4, 8 and 16 Gi with `retention.size` at 75% of each.
-Revisit once the M-f 24-hour footprint is measured (#21).
+Retention stays at 7 days after the 24-hour footprint of `small`: that much
+history uses about 2% of its `retention.size`.
 
 **D10. `shared.observability.metrics` carries optional `query_api` and
 `query_url`.** `query_api` names the protocol, never the product:
@@ -175,9 +176,9 @@ read metrics). Rows: [metrics reference](../reference/metrics.md#routes).
   authorization and its own flow row.
 - The platform API gains no Kubernetes permission.
 - History is lost with the PVC; nothing backs it up.
-- The requests and limits are starting values until #21's slice M-f measures
-  each size's footprint over 24 hours
-  ([to be measured](../reference/metrics.md#to-be-measured)).
+- The requests follow a 24-hour footprint measured on `small` only; `medium`
+  and `large` use the same values
+  ([measurements](../reference/metrics.md#measured-over-24-hours)).
 
 ## Boundaries
 
@@ -219,3 +220,5 @@ read metrics). Rows: [metrics reference](../reference/metrics.md#routes).
   the run-usage read.
 - 2026-12-19 (#1944): D3, D4, D14: that read is the one exception to "no raw
   series".
+- 2026-12-30 (#1420): D9: retention stays at 7 days; the requests are resized
+  from the 24-hour footprint.

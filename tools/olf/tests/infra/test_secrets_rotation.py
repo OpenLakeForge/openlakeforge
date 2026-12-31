@@ -475,7 +475,7 @@ def test_a_locally_built_superset_image_is_detected_from_the_engine_and_the_opt_
 
     images = ImageSettings.from_environment({"BUILD_SUPERSET_IMAGE": "true"} if forced else {})
     provider = SimpleNamespace(
-        config=SimpleNamespace(features=SimpleNamespace(analytics_enabled=analytics), images=images),
+        config=SimpleNamespace(platform_features=SimpleNamespace(analytics_enabled=analytics), images=images),
         tools=SimpleNamespace(docker=SimpleNamespace(server_arch=lambda **_kw: arch)),
         env={},
     )

@@ -318,3 +318,23 @@ run "another_platform_namespace_is_watched_and_labelled_platform" {
     error_message = "its series take stage = platform"
   }
 }
+
+run "requests_follow_the_measured_footprint" {
+  command = plan
+
+  assert {
+    condition = (
+      kubernetes_deployment_v1.prometheus.spec[0].template[0].spec[0].container[0].resources[0].requests["cpu"] == "25m"
+      && kubernetes_deployment_v1.prometheus.spec[0].template[0].spec[0].container[0].resources[0].requests["memory"] == "160Mi"
+    )
+    error_message = "Prometheus requests what its 24 h peaks need"
+  }
+
+  assert {
+    condition = (
+      kubernetes_deployment_v1.kube_state_metrics.spec[0].template[0].spec[0].container[0].resources[0].requests["cpu"] == "10m"
+      && kubernetes_deployment_v1.kube_state_metrics.spec[0].template[0].spec[0].container[0].resources[0].requests["memory"] == "64Mi"
+    )
+    error_message = "the kube-state-metrics memory request is above its 24 h peak"
+  }
+}

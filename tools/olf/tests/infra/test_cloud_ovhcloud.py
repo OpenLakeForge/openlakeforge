@@ -23,10 +23,13 @@ from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.profile import Provider
 from olf.common.tooling.process import CommandResult
 from olf.infra.deployment.cloud import ovhcloud
+from olf.infra.deployment.cloud.aws import AwsBackend
+from olf.infra.deployment.cloud.azure import AzureBackend
 from olf.infra.deployment.cloud.backend import FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.ovhcloud import OPERATOR_SECRET_NAME, OvhcloudBackend
 from olf.infra.deployment.cloud.s3_cloud import OPERATOR_NAMESPACE
+from olf.infra.deployment.cloud.scaleway import ScalewayBackend
 
 _ENV = OVHCLOUD_ENV
 _SECRET = _ENV["OVH_CLIENT_SECRET"]
@@ -842,3 +845,138 @@ def test_profile_tags_add_no_foundation_variable_because_the_cluster_takes_none(
     assert OvhcloudBackend().foundation_apply_variables(tagged, _ENV) == OvhcloudBackend().foundation_apply_variables(
         plain, _ENV
     )
+
+
+def _node(name: str, *, ready: bool = True, tainted: bool = False) -> dict[str, Any]:
+    taints = [{"key": ovhcloud.UNINITIALIZED_TAINT}] if tainted else []
+    conditions = [{"type": "Ready", "status": "True" if ready else "Unknown"}]
+    return {"metadata": {"name": name}, "spec": {"taints": taints}, "status": {"conditions": conditions}}
+
+
+class _NodesRunner(RecordingRunner):
+    """`kubectl get nodes` answers one listing per call, the last one repeating."""
+
+    def __init__(self, *listings: list[dict[str, Any]]) -> None:
+        super().__init__()
+        self.listings = list(listings)
+
+    def run(self, command, **kwargs):  # type: ignore[override]
+        result = super().run(command, **kwargs)
+        listing = self.listings.pop(0) if len(self.listings) > 1 else self.listings[0]
+        return CommandResult(result.argv, 0, json.dumps({"items": listing}), "", 0.0)
+
+
+def _wait_for_nodes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, runner: _NodesRunner) -> None:
+    monkeypatch.setattr(ovhcloud, "_sleep", lambda seconds: None)
+    OvhcloudBackend().require_nodes_schedulable(_config(tmp_path), _toolkit(runner), _FACTS, env=_ENV)
+
+
+@pytest.mark.parametrize(
+    ("nodes", "said", "taint_command"),
+    [
+        ([_node("ok"), _node("stuck", tainted=True)], "stuck: tainted", True),
+        ([_node("ok"), _node("stuck", ready=False)], "stuck: not Ready", False),
+        ([], "no node has joined", False),
+    ],
+)
+def test_a_node_that_cannot_take_pods_stops_the_deploy_and_is_named(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, nodes: list[dict[str, Any]], said: str, taint_command: bool
+) -> None:
+    with pytest.raises(DeploymentPreconditionError, match=said) as excinfo:
+        _wait_for_nodes(monkeypatch, tmp_path, _NodesRunner(nodes))
+
+    message = str(excinfo.value)
+    assert "keeps billing" in message
+    assert "ok:" not in message
+    assert (f"taint nodes stuck {ovhcloud.UNINITIALIZED_TAINT}-" in message) is taint_command
+
+
+def test_a_node_that_recovers_while_waiting_lets_the_deploy_go_on(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runner = _NodesRunner([], [_node("a", ready=False, tainted=True)], [_node("a")])
+
+    _wait_for_nodes(monkeypatch, tmp_path, runner)
+
+    assert len(runner.calls) == 3
+
+
+class _Instances(_Kube):
+    """The cluster's node listing, then the project's instance listing."""
+
+    def __init__(self, instances: list[dict[str, str]], *, failing: str = "") -> None:
+        super().__init__({"id-1": "k8s-legacy"})
+        self.instances, self.failing = instances, failing
+
+    def get(self, url: str, *, headers: dict[str, str], timeout: float) -> requests.Response:
+        project = f"https://eu.api.ovh.com/1.0/cloud/project/{_ENV['OVH_CLOUD_PROJECT_SERVICE']}"
+        if self.failing and url.endswith(self.failing):
+            return _response(500)
+        if url == f"{project}/kube/id-1/node":
+            return _response(200, [{"id": "n1", "name": "default-node-a", "instanceId": "inst-a"}])
+        if url == f"{project}/instance":
+            return _response(200, self.instances)
+        return super().get(url, headers=headers, timeout=timeout)
+
+
+def _leftovers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake: _Instances) -> None:
+    monkeypatch.setattr(requests, "post", fake.post)
+    monkeypatch.setattr(requests, "get", fake.get)
+    monkeypatch.setattr(ovhcloud, "_sleep", lambda seconds: None)
+    backend, config = OvhcloudBackend(), _config(tmp_path)
+    backend.cluster_reachable(_toolkit(RecordingRunner()), _FACTS, env=_ENV)
+    backend.before_foundation_destroy(config, env=_ENV)
+    backend.report_foundation_leftovers(config, env=_ENV)
+
+
+def _instance(instance_id: str, name: str, status: str = "ERROR") -> dict[str, str]:
+    return {"id": instance_id, "name": name, "status": status, "region": "GRA11"}
+
+
+@pytest.mark.parametrize("left", [_instance("inst-a", "renamed"), _instance("other-id", "default-node-a")])
+def test_a_nodes_instance_left_behind_is_named_and_no_other_instance_is(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    left: dict[str, str],
+) -> None:
+    _leftovers(monkeypatch, tmp_path, _Instances([left, _instance("unrelated-id", "my-own-vm")]))
+
+    warned = capsys.readouterr().err
+    assert f"{left['name']} (id {left['id']}, status ERROR, region GRA11)" in warned
+    assert "my-own-vm" not in warned and "unrelated-id" not in warned
+
+
+def test_an_instance_on_its_way_out_is_not_reported(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _leftovers(monkeypatch, tmp_path, _Instances([_instance("inst-a", "default-node-a", "DELETING")]))
+
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("failing", ["/node", "/instance"])
+def test_a_listing_that_fails_only_warns_that_nothing_was_checked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], failing: str
+) -> None:
+    _leftovers(monkeypatch, tmp_path, _Instances([], failing=failing))
+
+    assert "were not checked" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("backend_type", [AwsBackend, AzureBackend, ScalewayBackend])
+def test_other_clouds_neither_wait_for_nodes_nor_look_for_leftovers(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, backend_type: type
+) -> None:
+    def _no_api(*args: object, **kwargs: object) -> requests.Response:
+        raise AssertionError("no provider API call")
+
+    monkeypatch.setattr(requests, "get", _no_api)
+    monkeypatch.setattr(requests, "post", _no_api)
+    backend, config, runner = backend_type(), _config(tmp_path), RecordingRunner()
+
+    backend.require_nodes_schedulable(config, _toolkit(runner), _FACTS, env={})
+    backend.before_foundation_destroy(config, env={})
+    backend.report_foundation_leftovers(config, env={})
+
+    assert runner.calls == []

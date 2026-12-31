@@ -48,3 +48,16 @@ def test_the_drill_runs_the_base_release_first_and_the_current_olf_for_the_upgra
     assert "OLF_BASE_BIN" in steps["1. Deploy the base release with the project loaded"]
     assert "OLF_HEAD_BIN" in steps["3. Capture the durability baseline"]
     assert "OLF_HEAD_BIN" in steps["4. Upgrade in place with the current olf"]
+
+
+def test_only_the_upgrade_builds_superset_so_the_base_release_keeps_its_published_image() -> None:
+    document = _document()
+    flags = {
+        step["name"]: step["env"]["BUILD_SUPERSET_IMAGE"]
+        for step in _steps()
+        if "BUILD_SUPERSET_IMAGE" in step.get("env", {})
+    }
+
+    assert flags == {"4. Upgrade in place with the current olf": "true"}
+    assert "BUILD_SUPERSET_IMAGE" not in document["env"]
+    assert "BUILD_SUPERSET_IMAGE" not in document["jobs"]["drill"].get("env", {})

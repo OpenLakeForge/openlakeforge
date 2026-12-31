@@ -13,6 +13,7 @@ import typer
 
 from olf.common.log import fail
 from olf.infra.commands._shared import deployment_context_for_profile
+from olf.infra.commands.deployment import _progress_to_stderr
 from olf.infra.deployment.revision_build import LOCAL_TRANSPORT, provider_revision_store
 from olf.infra.deployment.revision_build import artifact_transport as _artifact_transport
 from olf.infra.deployment.revision_build import revision_store as _revision_store
@@ -60,9 +61,10 @@ def build(
     from olf.infra.project_revision import ProjectRevisionError
 
     try:
-        manifest = publish_project_revision(
-            project, image=image, open_store=lambda root: _build_store_for_project(root, via=via, output=output)
-        )
+        with _progress_to_stderr(json_output):
+            manifest = publish_project_revision(
+                project, image=image, open_store=lambda root: _build_store_for_project(root, via=via, output=output)
+            )
     except (ProjectRevisionError, ArtifactStoreError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     typer.echo(manifest.to_json() if json_output else manifest.revision)
@@ -142,6 +144,18 @@ def status(
     json_output: bool = typer.Option(False, "--json", help="Render stable JSON."),
 ) -> None:
     """Compare each stage's immutable active pointer with its user deployment."""
+    with _progress_to_stderr(json_output):
+        reports = _stage_reports(profile_file, stage)
+    if json_output:
+        typer.echo(json.dumps({"stages": reports}, sort_keys=True))
+        return
+    for report in reports:
+        recorded = report["recorded"]
+        suffix = "" if recorded is None else f" ({recorded['project_revision']})"  # type: ignore[index]
+        typer.echo(f"{report['stage']}: {report['state']}{suffix}")
+
+
+def _stage_reports(profile_file: str, stage: str) -> list[dict[str, object]]:
     from olf.common import contract_state
     from olf.common.profile import StageName, load_deployment_profile, resolve_project
     from olf.common.provider_contracts import ProviderContractError
@@ -260,13 +274,7 @@ def status(
                     )
     except (ArtifactStoreError, ProjectActivationError, ProviderContractError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
-    if json_output:
-        typer.echo(json.dumps({"stages": reports}, sort_keys=True))
-        return
-    for report in reports:
-        recorded = report["recorded"]
-        suffix = "" if recorded is None else f" ({recorded['project_revision']})"  # type: ignore[index]
-        typer.echo(f"{report['stage']}: {report['state']}{suffix}")
+    return reports
 
 
 @revision_app.command("inspect")
@@ -286,7 +294,7 @@ def revision_inspect(
     from olf.infra.project_revision import inspect as inspect_revision
 
     try:
-        with _build_store_for_project(Path.cwd(), via=via, output=output) as store:
+        with _progress_to_stderr(json_output), _build_store_for_project(Path.cwd(), via=via, output=output) as store:
             manifest = inspect_revision(store, revision)
     except (ProjectRevisionError, ArtifactStoreError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc

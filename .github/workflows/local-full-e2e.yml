@@ -83,13 +83,16 @@ on:
           activation needs that digest too) and runs DEV's full suite, but
           skips the PROD snapshot, the promotion and the PROD suite.
           'dev+prod' runs the whole promotion lifecycle; the nightly
-          schedule always uses it. Only 'dev+prod' (or a custom profile that
-          enables both) runs the cross-stage isolation probes: with one stage
-          there is nothing to isolate against.
+          schedule always uses it. 'dev+uat+prod' (dispatch only) also
+          activates the revision in UAT, between DEV and PROD, and runs
+          only the isolation group there (with the product pipelines it
+          needs), so that the three reports cover all six ordered pairs.
+          With one stage there is nothing to isolate against.
         type: choice
         options:
           - dev-only
           - dev+prod
+          - dev+uat+prod
         default: dev-only
       checks:
         description: >
@@ -355,11 +358,11 @@ jobs:
         # Default: the checked-in `openlakeforge.conformance.yaml`, verbatim
         # (#220): the profile the unit conformance suite resolves is the one
         # this job renders and applies. 'dev-only' drops its PROD stage (a
-        # missing stage is disabled). A `profile` or `profile_path` input
+        # missing stage is disabled) and 'dev+uat+prod' adds UAT. A `profile` or `profile_path` input
         # replaces it, and then the profile alone decides the stages. Inline
         # text goes through the environment, never into the script, so a
         # profile cannot inject shell. `prod` is what every PROD step below
-        # keys off, whichever way the profile arrived; a stage block that
+        # keys off (and `uat` every UAT step), whichever way the profile arrived; a stage block that
         # omits `enabled` is enabled, as the profile loader resolves it.
         if: (inputs.suite || 'full') != 'smoke'
         id: profile
@@ -409,6 +412,9 @@ jobs:
             if [ "${STAGE_SCOPE}" = "dev-only" ]; then
               yq -i 'del(.spec.stages.prod)' openlakeforge.yaml
             fi
+            if [ "${STAGE_SCOPE}" = "dev+uat+prod" ]; then
+              yq -i '.spec.stages.uat.enabled = true' openlakeforge.yaml
+            fi
             if [ "${ACCESS_TLS}" = "none" ]; then
               yq -i '.spec.access.tls = "none"' openlakeforge.yaml
             fi
@@ -425,7 +431,11 @@ jobs:
           olf project validate --project . > /dev/null
           # The stages and the image source come from olf's own resolution of the profile, not a second reading of it here.
           olf profile resolve --project . --json > "${RUNNER_TEMP}/resolved-profile.json"
-          prod="$(python3 -c 'import json, sys; print("true" if any(s["name"] == "prod" and s["enabled"] for s in json.load(open(sys.argv[1]))["stages"]) else "false")' "${RUNNER_TEMP}/resolved-profile.json")"
+          enabled() {
+            python3 -c 'import json, sys; print("true" if any(s["name"] == sys.argv[2] and s["enabled"] for s in json.load(open(sys.argv[1]))["stages"]) else "false")' "${RUNNER_TEMP}/resolved-profile.json" "$1"
+          }
+          prod="$(enabled prod)"
+          uat="$(enabled uat)"
           if [ "${custom}" = "true" ]; then
             # The steps below activate dev and prod only, and they own the image repository (GHCR, with the job's token).
             python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); bad = [s["name"] for s in d["stages"] if s["enabled"] and s["name"] not in ("dev", "prod")]; sys.exit("::error::this workflow activates dev and prod only; the profile also enables " + ", ".join(bad) if bad else 0)' "${RUNNER_TEMP}/resolved-profile.json"
@@ -438,7 +448,8 @@ jobs:
           fi
           echo "custom=${custom}" >> "${GITHUB_OUTPUT}"
           echo "prod=${prod}" >> "${GITHUB_OUTPUT}"
-          echo "::notice::custom profile: ${custom}; PROD stage enabled: ${prod}"
+          echo "uat=${uat}" >> "${GITHUB_OUTPUT}"
+          echo "::notice::custom profile: ${custom}; UAT stage enabled: ${uat}; PROD stage enabled: ${prod}"
           cat openlakeforge.yaml
 
       - name: Apply the local platform (foundation + prefetch + platform, every enabled stage)
@@ -473,6 +484,7 @@ jobs:
         env:
           PROFILE_CUSTOM: ${{ steps.profile.outputs.custom }}
           PROFILE_PROD: ${{ steps.profile.outputs.prod }}
+          PROFILE_UAT: ${{ steps.profile.outputs.uat }}
           ACCESS_TLS: ${{ inputs.access_tls || 'local-ca' }}
           STORAGE_MODE: ${{ inputs.storage_mode || 'vended' }}
         run: |
@@ -481,7 +493,7 @@ jobs:
           contract="${GITHUB_WORKSPACE}/.tmp/rendered-contract/provider-contracts.json"
           olf infra platform contract -f openlakeforge.yaml > "${contract}"
           grep -q '"stages"' "${contract}"
-          if [ "${PROFILE_CUSTOM}" = "false" ] && [ "${PROFILE_PROD}" = "true" ] && [ "${ACCESS_TLS}" = "local-ca" ] && [ "${STORAGE_MODE}" = "vended" ]; then
+          if [ "${PROFILE_CUSTOM}" = "false" ] && [ "${PROFILE_PROD}" = "true" ] && [ "${PROFILE_UAT}" = "false" ] && [ "${ACCESS_TLS}" = "local-ca" ] && [ "${STORAGE_MODE}" = "vended" ]; then
             python3 -c "import json, sys; sys.exit(json.load(open(sys.argv[1])) != json.load(open(sys.argv[2])))" \
               "${contract}" "${GITHUB_WORKSPACE}/tools/olf/tests/fixtures/conformance-provider-contracts.json" \
               || { echo "::error::the rendered contract differs from tools/olf/tests/fixtures/conformance-provider-contracts.json; refresh it from this run's rendered-provider-contract artifact"; exit 1; }
@@ -592,6 +604,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+      # The reduced UAT suite: `--group isolation` still runs the product pipelines, which give UAT the data
+      # and runs that its probes compare, and still checks pod health.
+      - name: Activate the same revision in UAT and run the isolation suite there
+        if: (inputs.suite || 'full') != 'smoke' && steps.profile.outputs.uat == 'true'
+        uses: ./.github/actions/deploy-stage
+        env:
+          KUBE_CONTEXT: kind-openlakeforge-local
+          KUBECONFIG: ${{ env.OLF_KUBECONFIG }}
+        with:
+          profile: ${{ env.PROJECT_DIR }}/openlakeforge.yaml
+          stage: uat
+          revision: ${{ steps.revision.outputs.revision }}
+          e2e-env: ${{ inputs.checks != 'none' && 'local' || '' }}
+          e2e-checks: core
+          e2e-groups: isolation
+
       # v0.3 release gate: promotion copies no lakehouse data. PROD's Bronze,
       # Silver and Gold buckets are listed (key and ETag) before and after
       # activation and must not change -- PROD computes its data later, from
@@ -632,11 +660,11 @@ jobs:
 
       - name: Run the full e2e suite against PROD
         # `run_full` (olf.infra.e2e._runner) includes `check_stage_isolation`,
-        # which probes every other enabled stage, so this run and DEV's above
-        # together cover both ordered pairs (#251). Each writes
+        # which probes every other enabled stage, so the runs of all enabled
+        # stages together cover every ordered pair (#251). Each writes
         # stage-isolation-<namespace>.json to the evidence uploaded below. A
         # pair whose other stage has no runs or data yet is recorded as
-        # deferred in DEV's report and compared here.
+        # deferred in an earlier stage's report and compared here.
         if: (inputs.suite || 'full') != 'smoke' && steps.profile.outputs.prod == 'true' && inputs.checks != 'none'
         working-directory: ${{ env.PROJECT_DIR }}
         env:
@@ -644,13 +672,14 @@ jobs:
           KUBECONFIG: ${{ env.OLF_KUBECONFIG }}
         run: olf infra e2e run --env local -f openlakeforge.yaml --stage prod --suite full --checks core
 
-      - name: Report disk used by the Full DEV+PROD deployment
+      - name: Report disk and memory used by the Full deployment
         # The figure docs/guides/local-installation.md#hardware publishes for
         # Full with two stages; compare with the first step's df. Taken before
         # the drills, which destroy and rebuild the platform.
         if: always() && (inputs.suite || 'full') != 'smoke'
         run: |
           df -h /
+          free -h
           docker system df
           # Compressed blobs against unpacked snapshots, per node (#1373).
           for node in $(docker ps --filter name=openlakeforge-local- --format '{{.Names}}'); do
@@ -677,7 +706,7 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_REPOSITORY: ${{ steps.registry.outputs.repository }}
           REVISION: ${{ steps.revision.outputs.revision }}
-          STAGES: ${{ steps.profile.outputs.prod != 'true' && 'dev' || 'dev prod' }}
+          STAGES: ${{ steps.profile.outputs.uat == 'true' && 'dev uat prod' || steps.profile.outputs.prod != 'true' && 'dev' || 'dev prod' }}
         run: |
           set -euo pipefail
           cp openlakeforge.yaml "${RUNNER_TEMP}/openlakeforge.original.yaml"
@@ -720,7 +749,7 @@ jobs:
           KUBECONFIG: ${{ env.OLF_KUBECONFIG }}
         with:
           profile: ${{ env.PROJECT_DIR }}/openlakeforge.yaml
-          stages: ${{ steps.profile.outputs.prod != 'true' && 'dev' || 'dev prod' }}
+          stages: ${{ steps.profile.outputs.uat == 'true' && 'dev uat prod' || steps.profile.outputs.prod != 'true' && 'dev' || 'dev prod' }}
 
       - name: Upload the restore drill report
         # Only the manifest and the verify reports: the backup directory
@@ -738,7 +767,7 @@ jobs:
         if: always()
         env:
           SUITE: ${{ inputs.suite || 'full' }}
-          STAGE_SCOPE_LABEL: ${{ (inputs.suite || 'full') == 'smoke' && 'dev' || (steps.profile.outputs.prod == 'true' && 'dev+prod' || 'dev-only') }}
+          STAGE_SCOPE_LABEL: ${{ (inputs.suite || 'full') == 'smoke' && 'dev' || (steps.profile.outputs.uat == 'true' && 'dev+uat+prod' || steps.profile.outputs.prod == 'true' && 'dev+prod' || 'dev-only') }}
           PROFILE_LABEL: ${{ (inputs.suite || 'full') == 'smoke' && 'slim profile' || (steps.profile.outputs.custom == 'true' && 'custom' || 'conformance') }}
           ACCESS_TLS_LABEL: ${{ (inputs.suite || 'full') == 'smoke' && 'slim profile' || steps.profile.outputs.custom == 'true' && 'from the profile' || (inputs.access_tls || 'local-ca') }}
         run: |
@@ -836,6 +865,12 @@ jobs:
         env:
           KUBECONFIG: ${{ env.OLF_KUBECONFIG }}
         run: uv run --project tools/olf --locked olf infra diagnostics collect .tmp/local-full-e2e-diagnostics/dev --namespace olf-dev --kube-context kind-openlakeforge-local
+
+      - name: Collect kind diagnostics (UAT)
+        if: failure() && (inputs.suite || 'full') != 'smoke' && steps.profile.outputs.uat == 'true'
+        env:
+          KUBECONFIG: ${{ env.OLF_KUBECONFIG }}
+        run: uv run --project tools/olf --locked olf infra diagnostics collect .tmp/local-full-e2e-diagnostics/uat --namespace olf-uat --kube-context kind-openlakeforge-local
 
       - name: Collect kind diagnostics (PROD)
         if: failure() && (inputs.suite || 'full') != 'smoke' && steps.profile.outputs.prod == 'true'

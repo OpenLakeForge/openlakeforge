@@ -90,7 +90,8 @@ def test_a_cloud_without_access_forwards_each_service(tmp_path) -> None:
 
     spec = cloud_forward_spec(config, ScalewayBackend(), kube_context="cloud-context")
 
-    assert {target.label for target in spec.targets} == {"trino", "dagster"}
+    namespaces = {target.label: target.namespace or spec.namespace for target in spec.targets}
+    assert namespaces == {"trino": "olf-dev", "dagster": "olf-dev"}
 
 
 @pytest.mark.parametrize("provider", [Provider.SCALEWAY, Provider.OVHCLOUD])

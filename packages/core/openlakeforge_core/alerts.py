@@ -27,6 +27,9 @@ PAYLOAD_SCHEMA = "openlakeforge.alert.v1"
 FINGERPRINT_VERSION = "1"
 # Unknown evaluations in a row before an unreadable Dagster becomes an incident of its own.
 UNREADABLE_THRESHOLD = 3
+# Unjudgeable SLA evaluations in a row before the product's `sla_breach` opens at `warning`: one hour of 5 minute
+# evaluations, because a run in progress can leave the quality score missing until it ends.
+SLA_UNJUDGED_THRESHOLD = 12
 # The components that mean "Dagster could not be read" (`dagster.workloads` is pod readiness, not readability).
 # `dagster.pipelines` is reported only when its read fails, so it can raise `stage_unreadable` but never clear
 # it: clearing takes a non-UNKNOWN `dagster.read-api` and no UNKNOWN `dagster.pipelines`.
@@ -193,6 +196,9 @@ _SLA_BREACH_CAUSES = frozenset(
     }
 )
 _UPSTREAM_CAUSE = re.compile(r"upstream:[A-Za-z0-9_.-]{1,128}")
+# The unknown causes that point to a fault. The others are normal on a new stage, or the upstream product's to report.
+_SLA_FAULT_CAUSES = frozenset({SlaCause.EVIDENCE_UNAVAILABLE, SlaCause.NO_QUALITY_EVIDENCE})
+_SLA_UNJUDGED = "the sla cannot be judged"
 # These already say why the output is stale, so a second notification would be the duplicate the alert design forbids.
 _STALE_CAUSES = frozenset({AlertKind.RUN_FAILED, AlertKind.MISSED_RUN})
 
@@ -331,7 +337,7 @@ class AlertState:
 
     incidents: tuple[Incident, ...] = ()
     outbox: tuple[OutboxEntry, ...] = ()
-    # Consecutive unknown evaluations per "<stage>:<component>", capped at the threshold.
+    # Consecutive unknown evaluations per counter (`_unknown_key`), capped at its threshold.
     unknown_counts: Mapping[str, int] = field(default_factory=dict)
     # Incidents opened so far per fingerprint. Never pruned: an id must not repeat, and it is one int each.
     sequences: Mapping[str, int] = field(default_factory=dict)
@@ -376,6 +382,9 @@ def evaluate(
     where a rule enables it for the signal's job, and takes its severity and thresholds from that rule's options. An
     open incident whose condition is no longer enabled resolves silently. A stage absent from `policy` has no policy
     that could be read: nothing new opens there and its open product incidents are held, as for an unreadable stage.
+
+    An SLA that stays unjudgeable for SLA_UNJUDGED_THRESHOLD evaluations opens the product's `sla_breach` at `warning`;
+    one already open is held, and a later breach or recovery moves it like any other.
     """
     if now.tzinfo is None:
         raise ValueError("alert timestamps must be timezone-aware")
@@ -402,12 +411,15 @@ def evaluate(
             del incidents[key]
             record(AlertEvent.RESOLVED_SILENTLY, _close(incident, now), notify=False)
 
-    # A stage that sent no unknown Dagster read this evaluation drops out, so the count is of consecutive
+    # A counter whose unknown was not sent this evaluation drops out, so the count is of consecutive
     # evaluations: any other signal, or no signal at all, restarts it. The caller sends one for each stage.
     unknown_counts = {
-        _unreadable_key(item): min(previous.unknown_counts.get(_unreadable_key(item), 0) + 1, unreadable_threshold)
+        _unknown_key(item): min(
+            previous.unknown_counts.get(_unknown_key(item), 0) + 1,
+            SLA_UNJUDGED_THRESHOLD if item.unjudged else unreadable_threshold,
+        )
         for item in observed.values()
-        if item.kind in _COUNTED and item.health is HealthState.UNKNOWN
+        if item.unjudged or (item.kind in _COUNTED and item.health is HealthState.UNKNOWN)
     }
 
     # Causes first, so a stale output can see whether one of them is open.
@@ -417,8 +429,10 @@ def evaluate(
             # The incident opened for this very occurrence, which now reads as inside its grace: a rule raised the
             # grace. A later occurrence came due after the incident opened, and does not clear an older miss.
             item = replace(item, health=HealthState.HEALTHY)
-        if item.kind in _COUNTED and unknown_counts.get(_unreadable_key(item), 0) >= unreadable_threshold:
+        if item.kind in _COUNTED and unknown_counts.get(_unknown_key(item), 0) >= unreadable_threshold:
             item = replace(item, health=HealthState.CRITICAL, reason=_DEFAULT_REASON[item.kind])
+        elif item.unjudged and current is None and unknown_counts[_unknown_key(item)] >= SLA_UNJUDGED_THRESHOLD:
+            item = replace(item, health=HealthState.WARNING, severity=AlertSeverity.WARNING)
         if item.health in (HealthState.WARNING, HealthState.CRITICAL) and item.severity is not None:
             if current is None:
                 if item.kind is AlertKind.STALE_OUTPUT and _has_cause(incidents.values(), item.scope):
@@ -431,6 +445,9 @@ def evaluate(
             updated = replace(
                 current, last_seen_at=now, run_ids=_remember(current.run_ids, item.run_id), severity=item.severity
             )
+            if current.reason.startswith(_SLA_UNJUDGED):
+                # A breach observed since: a rule of `warning` severity escalates nothing, so the reason moves here.
+                updated = replace(updated, reason=item.reason)
             if _SEVERITY_RANK[item.severity] > _SEVERITY_RANK[current.notified_severity]:
                 updated = replace(updated, notified_severity=item.severity, reason=item.reason)
                 record(AlertEvent.ESCALATED, updated, item.run_id)
@@ -469,6 +486,8 @@ class _Observed:
     fingerprint: str
     # Set for a missed-run observation that is only inside its grace period: when its occurrence came due.
     grace_due: datetime | None = None
+    # An SLA that reads unknown for a cause that points to a fault.
+    unjudged: bool = False
 
 
 # Firing outranks unknown, which outranks healthy, which outranks disabled: when several signals share a
@@ -553,6 +572,9 @@ def _observe(signal: Signal, policy: Mapping[str, ResolvedPolicy]) -> list[_Obse
         reason = signal.reason if signal.reason in _REASONS else _DEFAULT_REASON[kind]
         if kind is AlertKind.SLA_BREACH and _is_breach_cause(signal.reason):
             reason = f"{_DEFAULT_REASON[kind]}: {signal.reason}"
+        unjudged = kind is AlertKind.SLA_BREACH and health is HealthState.UNKNOWN and signal.reason in _SLA_FAULT_CAUSES
+        if unjudged:
+            reason = f"{_SLA_UNJUDGED}: {signal.reason}"
         if kind is AlertKind.SERVICE_DEGRADED:
             reason = _SERVICE_REASONS[str(signal.component)]
         observed.append(
@@ -566,6 +588,7 @@ def _observe(signal: Signal, policy: Mapping[str, ResolvedPolicy]) -> list[_Obse
                 run_id=signal.run,
                 fingerprint=fingerprint(scope, kind, component),
                 grace_due=signal.due if kind is AlertKind.MISSED_RUN and signal.reason == _WITHIN_GRACE else None,
+                unjudged=unjudged,
             )
         )
     return observed
@@ -626,8 +649,11 @@ def _severity_of(
     return AlertSeverity(severity) if state is firing and severity else None
 
 
-def _unreadable_key(item: _Observed) -> str:
-    # The stage alone for `stage_unreadable`, as stored since it was built; one counter per condition otherwise.
+def _unknown_key(item: _Observed) -> str:
+    # The stage alone for `stage_unreadable`, as stored since it was built; one counter per condition otherwise, and
+    # one per product for an SLA.
+    if item.unjudged:
+        return f"{item.scope.stage}:{item.kind.value}:{item.scope.product}"
     return item.scope.stage if item.kind is AlertKind.STAGE_UNREADABLE else f"{item.scope.stage}:{item.kind.value}"
 
 

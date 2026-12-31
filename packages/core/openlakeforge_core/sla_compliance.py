@@ -133,13 +133,20 @@ def evaluate_compliance(
         raise ValueError("compliance is evaluated at a timezone-aware time")
     results: dict[str, SlaCompliance] = {}
     reading: set[str] = set()
+    known: dict[tuple[str, datetime | None], _DataTime] = {}
+    cuts = 0
     evaluating: set[str] = set()
 
     def data_at(product: str, moment: datetime | None) -> _DataTime:
         """The data `product` served at `moment` (now when None): from its latest successful run that had ended, and
         no newer than the data that run read from the products it reads, as they stood when it began."""
+        nonlocal cuts
         if product in reading:
+            cuts += 1
             return _DataTime(None, product)
+        if (product, moment) in known:
+            return known[product, moment]
+        before = cuts
         runs = _runs(evidence.get(product))
         run = next((r for r in runs if moment is None or r.ended_at <= moment), None)
         if run is None:
@@ -154,6 +161,9 @@ def evaluate_compliance(
             if found.at is not None and upstream.at < found.at:
                 found = upstream
         reading.discard(product)
+        # A result the cycle guard cut short depends on who was asking, so it is not kept for another caller.
+        if cuts == before:
+            known[product, moment] = found
         return found
 
     def data_time(product: str) -> _DataTime:

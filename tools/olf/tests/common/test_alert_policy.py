@@ -400,3 +400,9 @@ rules:
     with pytest.raises(LakehouseDescriptorError, match="quality uses `level`, not `on`"):
         parse_alert_policy(document)
     assert _schema_errors(document)
+
+
+@pytest.mark.parametrize("value", ["999999999999d", "36501d", f"{'9' * 5000}m"])
+def test_an_absurd_duration_is_the_contract_error_that_names_the_field(value: str) -> None:
+    with pytest.raises(LakehouseDescriptorError, match=r"rules\[0\]\.grace must be at most 36500 days"):
+        parse_duration(value, where="rules[0].grace")

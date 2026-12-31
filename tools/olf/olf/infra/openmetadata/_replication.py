@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping, Sequence
+from urllib.parse import urlsplit
 
 from olf.common import log
+from olf.common.profile import StageName
 from olf.common.provider_contracts import ProviderContracts
-from olf.infra import k8s
+from olf.infra import k8s, trino
 from olf.infra.openmetadata._auth import INGESTION_BOT_SECRET
 from olf.infra.openmetadata._ingestion import JOB_NAME, POLARIS_SECRET
 from olf.infra.openmetadata._profiler import PROFILER_JOB_NAME
@@ -20,7 +22,7 @@ from olf.infra.openmetadata._profiler import PROFILER_JOB_NAME
 def revoke_trino_crawl(
     shared_namespace: str,
     revoked: Sequence[str],
-    ungoverned_stages: Sequence[str] = (),
+    stale_stages: Sequence[str] = (),
     *,
     environ: Mapping[str, str] | None = None,
 ) -> None:
@@ -30,9 +32,9 @@ def revoke_trino_crawl(
     and that principal reads every stage's catalog (ADR 0019 D12). A stage that turns governance
     off keeps its namespace, where run pods execute project code, so the copy must not outlive the crawl.
     The shared namespace holds the source, which the governed stages still need. With one shared Trino every
-    stage's CronJobs run there (the s3-cloud root), so those of `ungoverned_stages` go by name.
+    stage's CronJobs run there, so those of `stale_stages` (ungoverned, or moved to a Trino of their own) go by name.
     """
-    for stage in ungoverned_stages:
+    for stage in stale_stages:
         for job_name in (JOB_NAME, PROFILER_JOB_NAME):
             k8s.delete_cronjob(f"{job_name}-lakehouse-{stage}", shared_namespace, environ=environ)
     for namespace in revoked:
@@ -55,6 +57,20 @@ def replication_namespaces(contracts: ProviderContracts) -> tuple[tuple[str, ...
     governed = tuple(stage.namespace for stage in contracts.governed_stages.values())
     revoked = tuple(stage.namespace for stage in contracts.stages.values() if stage.governance is None)
     return governed, revoked
+
+
+def stages_without_shared_crawl(contracts: ProviderContracts, shared_namespace: str) -> list[str]:
+    """The stages that run no crawl in the shared namespace: the ungoverned ones, and a governed one with its own
+    Trino, where a deployment that had one shared Trino left the crawl behind."""
+    beside_shared = {
+        name
+        for name, stage in contracts.governed_stages.items()
+        if trino.service_namespace(
+            {"OPENLAKEFORGE_QUERY_TRINO_HOST": urlsplit(stage.query["endpoint"]).hostname or ""}, shared_namespace
+        )
+        == shared_namespace
+    }
+    return [stage.value for stage in StageName if stage not in beside_shared]
 
 
 def replicate_ingestion_bot(

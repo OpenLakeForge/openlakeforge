@@ -101,6 +101,8 @@ def foundation_up(
             f"Kubernetes context '{facts.kube_context}' is not reachable after applying the foundation: {exc}"
         ) from exc
 
+    backend.require_nodes_schedulable(config, tools, facts, env=env)
+
     log.step(f"{backend.scope.capitalize()} foundation is ready. Kubernetes context: {facts.kube_context}")
     return facts
 
@@ -179,6 +181,8 @@ def foundation_down(
     if cluster_in_state and restore_foundation_outputs(config, tools, backend, environ=environ, env=env):
         _require_platform_gone(config, tools, backend, env=env, force=force)
 
+    backend.before_foundation_destroy(config, env=env)
+
     log.step(f"Destroying Terraform {backend.scope} foundation...")
     tools.terraform.destroy(
         foundation_dir,
@@ -187,6 +191,7 @@ def foundation_down(
     )
     backend.after_foundation_destroy(config, env=env)
     log.step(f"{backend.scope.capitalize()} foundation is destroyed.")
+    backend.report_foundation_leftovers(config, env=env)
 
 
 def _require_platform_gone(

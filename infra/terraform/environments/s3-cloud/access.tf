@@ -37,14 +37,12 @@ locals {
       }
     },
     {
-      # One shared Trino, so one route under the ref the contract gives it (`shared/query`, the provider-contract
-      # module's default query_service_ref); a per-stage `stage/<name>/query` ref resolves to no service here.
-      "shared/query" = {
-        host         = "trino.${local.base_domain}"
-        tls_host     = local.published ? "trino.${local.base_domain}" : "*.${local.base_domain}"
-        namespace    = kubernetes_namespace_v1.shared.metadata[0].name
-        service_name = module.trino.service_name
-        service_port = module.trino.http_port
+      for name in keys(local.enabled_stages) : "stage/${name}/query" => {
+        host         = "trino-${name}.${local.base_domain}"
+        tls_host     = local.published ? "trino-${name}.${local.base_domain}" : "*.${local.base_domain}"
+        namespace    = local.stage_namespaces[name]
+        service_name = module.trino[name].service_name
+        service_port = module.trino[name].http_port
       }
     },
     local.identity_deployed ? {
@@ -102,6 +100,10 @@ locals {
   # without being listed.
   perimeter_protected_refs = [for ref in keys(local.access_routes) : ref if ref != "shared/identity"]
 
+  # Trino's /v1 for a person's own queries (ADR 0019): each stage's query host with its own floor. Only with GitHub
+  # sign-in: the perimeter checks their token, and Polaris decides what it reads.
+  query_api_enabled = local.identity_dex
+
   # What Traefik routes: the contract's routes, each tagged with the access group that gates it, plus the perimeter's own
   # login callback and the API, a path on the portal's host rather than a contract route.
   ingress_routes = merge(
@@ -132,6 +134,14 @@ locals {
         path         = "/oauth2"
         group        = ""
       }
+    },
+    !local.query_api_enabled ? {} : {
+      # Longer than the host-only rule of stage/<s>/query, so Traefik ranks it first.
+      for name in keys(local.enabled_stages) : "stage/${name}/query_api" => merge(local.access_routes["stage/${name}/query"], {
+        path     = "/v1"
+        group    = module.perimeter[0].route_group["stage/${name}/query_api"]
+        buffered = true
+      })
     },
     length(module.platform_api) == 0 ? {} : {
       "platform-api" = {
@@ -252,6 +262,10 @@ module "platform_api" {
   # The collector's spool probes (ADR 0022, decision 2), read over F42.
   log_collector_probe_url  = module.log_collector.probe_url
   log_collector_daemon_set = module.log_collector.daemon_set
+  trino_urls = {
+    for name, namespace in local.stage_namespaces :
+    name => "http://${module.trino[name].service_name}.${namespace}.svc.cluster.local:${module.trino[name].http_port}"
+  }
   # Service probes (ADR 0021, decision 7) for the evaluator's health reads; built from the namespace resources.
   probe_namespaces = { for name, ns in kubernetes_namespace_v1.stage : name => ns.metadata[0].name }
   # The metrics read path (ADR 0024), as the local root passes it.
@@ -323,7 +337,10 @@ module "perimeter" {
   cli_client_id     = local.identity_oidc.clients["olf-cli"].client_id
   protected_refs    = local.perimeter_protected_refs
   # The bare root page is ingress-only too: out of the contract, so out of protected_routes.
-  path_refs      = keys(local.static_root_routes)
+  path_refs = concat(
+    local.query_api_enabled ? [for name in keys(local.enabled_stages) : "stage/${name}/query_api"] : [],
+    keys(local.static_root_routes),
+  )
   scope          = local.identity_scope
   login_audience = local.identity_dex ? local.identity_oidc.clients["olf-cli"].client_id : null
 

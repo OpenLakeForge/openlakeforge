@@ -129,8 +129,8 @@ def processing_credential_args(environ: Mapping[str, str] | None, namespace: str
     """`kubectl` arguments that print the stage processing principal's base64 client id and secret, one per line.
 
     The Secret is the applied contract's, in the stage's namespace (`namespace`); None when the contract names none.
-    On local each stage runs its own coordinator in that namespace; a cloud root's shared Trino runs in the
-    shared namespace while the Secret stays with the stage.
+    A stage's own coordinator runs in that namespace; AWS and Azure's shared Trino runs in the shared namespace
+    while the Secret stays with the stage.
     """
     source = os.environ if environ is None else environ
     secret = source.get("OPENLAKEFORGE_CATALOG_FLOE_CREDENTIALS_SECRET_NAME", "")

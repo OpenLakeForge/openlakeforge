@@ -1,7 +1,7 @@
 # Trino sizes for spec.query.size and stages.<stage>.query.size (deployment
 # profile, #323, #972). Each stage resolves its own size; the local root renders
-# one Trino per stage at that size (#965), the s3-cloud root (Scaleway,
-# OVHcloud) one shared Trino at the largest enabled stage's size. One mapping
+# one Trino per stage at that size (#965), as does the s3-cloud root (Scaleway,
+# OVHcloud). One mapping
 # for every provider: `olf` renders the chosen entry into the `query_sizing`
 # Terraform variable, and modules/query/trino turns it into Helm values. AWS and
 # Azure pass no `query_sizing` yet, so the profile refuses a size above `small`

@@ -20,12 +20,27 @@ and `olf infra images load superset` do the same two steps without a deploy.
 
 The local full e2e workflow sets `BUILD_SUPERSET_IMAGE`, so the nightly and manual runs test the image built from the checkout rather than the pin.
 
-After a release publishes the change, copy the `superset` digest from that
-release's `component-manifest.json` (`resolved_images`) into the catalog and
-the values file, and record the source fingerprint the check prints in
-`components.image_sources.superset`. `olf check components` fails while the
-recorded fingerprint differs from this directory, so an edit that ships
-without a republish and repin cannot reach a release unnoticed (#1018).
+A change here merges before its image is published. `olf check components`
+fails until the catalog says so, and prints the line to add:
+
+```yaml
+components:
+  image_sources_pending:
+    superset: sha256:<fingerprint the check prints>
+```
+
+While that entry is there, a deploy from a source checkout refuses to run the
+older pinned image: build it with `BUILD_SUPERSET_IMAGE=true` on kind (a
+non-amd64 engine builds it anyway). Cloud and on-prem deploys cannot build it,
+so they refuse until `main` is repinned. A later change to this directory
+updates the fingerprint in the same entry.
+
+The release pins the image it builds, and its fingerprint, in the distribution
+it publishes. `main` still has to be repinned by hand afterwards. From that
+release's `component-catalog.yaml`, copy `components.images.superset` into the
+catalog and the values file, and `components.image_sources.superset` into the
+catalog. Then remove the pending entry, unless `olf check components` fails
+without it: this directory has changed again since that release.
 
 It extends the official Superset image with the Trino Python driver so Superset
 can query product Gold Iceberg marts through Trino, and nothing else: it holds no
