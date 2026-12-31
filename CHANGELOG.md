@@ -19,14 +19,71 @@ for how a release is cut and verified.
 
 ### Added
 
+- `olf infra e2e durability capture` and `verify` accept an on-prem profile, with SeaweedFS or your own S3 store. The
+  stage isolation probe of `olf infra e2e run` now runs on `onprem` too; on your own S3 store it does not check
+  storage isolation, because every stage uses one key.
 - An SLA that stays unjudgeable for an hour (`evidence_unavailable` or `no_quality_evidence`) opens the product's
   `sla_breach` alert at `warning`, saying that it cannot be judged. It opened nothing before.
 
+### Changed
+
+- **Breaking:** on Scaleway and OVHcloud every enabled stage has its own Trino, in its own namespace, at its own
+  `query.size`, holding only its own stage's Polaris credential and storage key.
+- With GitHub sign-in, Scaleway and OVHcloud now route Trino's API (`/v1`) at each stage's Trino host, as `local`
+  does, for `olf query`. The perimeter checks the caller's sign-in, and Polaris decides what they can read.
+- On OVHcloud, `olf infra deploy` now waits up to 10 minutes after the foundation for every node to be `Ready` without
+  the `node.cloudprovider.kubernetes.io/uninitialized` taint, and stops with the nodes' names when one is not. After
+  the foundation destroy it warns about any instance of the cluster's nodes that is still on the project. `olf` only
+  reports: it removes no taint and deletes no instance.
+- The `olf-automation` bot is now created on stacks without sign-in too, at the
+  next `olf infra deploy`, and deploys and drift reports use it instead of
+  `admin`. The `admin` login keeps working. Its password is the one in Secret
+  `openmetadata-admin`: a deploy now sets it back if it was changed in the UI,
+  where it failed before.
+- Superset's own sign-in and its per-user Trino token request now reach Dex at its in-cluster Service, so its pods no
+  longer need the issuer's public name or the local CA, and stage namespaces no longer receive `olf-local-ca`.
+- CPU and memory requests of the platform's services follow measured use: with Full DEV and PROD the CPU requests
+  drop from 5.7 to 3.5 CPUs ([table](docs/reference/deployment-profile.md#requests-against-measured-use)). The next
+  deploy restarts these services.
+- With metrics on, Prometheus requests 25m CPU and 160Mi of memory instead of 100m and 256Mi, and kube-state-metrics
+  requests 64Mi of memory instead of 32Mi, following the
+  [24-hour measurement](docs/reference/metrics.md#measured-over-24-hours). Limits and retention are unchanged.
+
 ### Fixed
 
+- `olf logs --product` now finds lines. No pod was labelled with its domain and product, so the filter matched
+  nothing. The run pod and step pods of a product job now are; Floe Job pods and lines already archived are not
+  (#1411).
+- With `--json`, `olf infra project status`, `project build`, `project revision inspect`, `infra status` and
+  `openmetadata list-domains` print only the JSON document on stdout; progress output goes to stderr.
+- When the Kubernetes API of a cloud cluster stops answering, `olf infra destroy` no longer tells you to run the
+  foundation phase. It says that the platform cannot be destroyed, gives the command that destroys the cluster so its
+  nodes stop billing, and lists the cloud resources in the platform's Terraform state to remove by hand (#1841).
+- A deploy now removes the `Tier`, `DataSensitivity` and `GoldRole` tags, the
+  metric glossary tags and the metric lineage edges that it wrote and Git no
+  longer declares. It only removes what OpenMetadata records as written by the
+  `olf-automation` bot: stale metadata from earlier releases is recorded as
+  `admin` and stays until someone removes it by hand (see
+  [metadata ownership](docs/guides/operations/metadata-ownership.md#tags-and-lineage-a-deploy-removes)).
+- A redeploy no longer rewrites a composite key whose columns are declared out of
+  alphabetical order: OpenMetadata returns them sorted.
 - A duration longer than 36500 days in an `sla` or in `alerts.yml` is now refused with the field's name. It passed
   the check or crashed it, and could stop the evaluation that subtracts it from a date.
 - A successful run with no end time no longer counts as evidence for an SLA.
+
+### Migration notes
+
+- A domain name or product id over 63 characters, or ending in `_`, is now refused, because it cannot be a pod
+  label. Rename such a domain or product before you upgrade, along with its folder (`silver/<domain>/` or
+  `gold/models/<product>/`) and every reference to it. The new name changes its schema (`<domain>_silver` or
+  `<product>_gold`) and, for a product, its Dagster job (`<product>_pipeline`).
+- Scaleway and OVHcloud: run `olf infra deploy`. Trino keeps no state, but queries stop while it replaces the shared
+  one. The host changes from `trino.<base_domain>` to `trino-<stage>.<base_domain>`, which needs a DNS record when the
+  domain has no wildcard. The copies of the stages' storage Secrets in `olf-system` stay behind, unused; you may
+  delete them.
+- With several enabled stages, the cluster needs room for one Trino each: 500m CPU and 2Gi of memory at `small`, 2 CPU
+  and 10Gi at `medium`, 4 CPU and 20Gi at `large`. The node pool follows only the largest stage's size, so check the
+  free capacity before you upgrade.
 
 ## [0.9.0] - 2026-12-30
 
