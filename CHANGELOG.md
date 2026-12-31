@@ -15,25 +15,6 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
-## [Unreleased]
-
-### Changed
-
-- **Breaking:** on Scaleway and OVHcloud every enabled stage has its own Trino, in its own namespace, at its own
-  `query.size`, holding only its own stage's Polaris credential and storage key.
-- With GitHub sign-in, Scaleway and OVHcloud now route Trino's API (`/v1`) at each stage's Trino host, as `local`
-  does, for `olf query`. The perimeter checks the caller's sign-in, and Polaris decides what they can read.
-
-### Migration notes
-
-- Scaleway and OVHcloud: run `olf infra deploy`. Trino keeps no state, but queries stop while it replaces the shared
-  one. The host changes from `trino.<base_domain>` to `trino-<stage>.<base_domain>`, which needs a DNS record when the
-  domain has no wildcard. The copies of the stages' storage Secrets in `olf-system` stay behind, unused; you may
-  delete them.
-- With several enabled stages, the cluster needs room for one Trino each: 500m CPU and 2Gi of memory at `small`, 2 CPU
-  and 10Gi at `medium`, 4 CPU and 20Gi at `large`. The node pool follows only the largest stage's size, so check the
-  free capacity before you upgrade.
-
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in
