@@ -329,6 +329,8 @@ Other inputs: `checks` (`none`, `core`, `all`), `groups` (the parts of the DEV s
 to run, such as `access governance`; empty runs all), `stage_scope`,
 `restore_drill`, `stage_drill`, `registry_pull_check`, `profile_path` (a profile
 committed to the branch). With `profile` or `profile_path`, the profile decides the stages.
+Without them, `stage_scope` is `dev-only`, `dev+prod` or `dev+uat+prod`, whose
+UAT suite runs the product pipelines and the `isolation` group.
 
 To check one kind of deployment, dispatch `e2e-scenarios.yml` instead. Each
 scenario of `.github/e2e-scenarios.yaml` deploys its own profile on its own
