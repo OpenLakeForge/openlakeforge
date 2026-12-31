@@ -30,7 +30,7 @@ concurrency:
 env:
   # Outside the checkout, the way a consumer's project is.
   PROJECT_DIR: ${{ github.workspace }}/../lakehouse-project
-  # The catalog pins the last published images; deploy this checkout's platform API and Superset instead.
+  # A branch's platform API sources are not published and the catalog pins the last published Superset; build both.
   BUILD_PLATFORM_API_IMAGE: "true"
   BUILD_SUPERSET_IMAGE: "true"
 

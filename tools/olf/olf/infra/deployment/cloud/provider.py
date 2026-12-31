@@ -157,6 +157,10 @@ class CloudProvider:
             self.config, self.tools, self.backend, self.foundation_facts, env=self.env
         )
 
+    def platform_api_image(self) -> str | None:
+        resolve = getattr(self.backend, "platform_api_image", None)  # AWS and Azure deploy no platform API
+        return resolve(self.config) if resolve else None
+
     def platform_up(self) -> None:
         require_no_legacy_tfvars(self.config.terraform.legacy_tfvars)
         from olf.infra.deployment.cloud import platform

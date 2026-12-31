@@ -9,10 +9,9 @@ variable "release_name" {
   default     = "platform-api"
 }
 
-# No default: olf passes the catalog pin (components.images.platform_api), PLATFORM_API_IMAGE,
-# or a BUILD_PLATFORM_API_IMAGE build it loaded into kind (images/platform-api/README.md).
+# No default: olf resolves the image it passes (images/platform-api/README.md).
 variable "image" {
-  description = "platform-api image reference: the catalog pin, PLATFORM_API_IMAGE, or a local build olf loaded into kind."
+  description = "platform-api image reference: a published image, or a local build olf loaded into kind."
   type        = string
 }
 

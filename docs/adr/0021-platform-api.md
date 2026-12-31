@@ -26,11 +26,14 @@ token's signature and expiry but not its `aud`, and names the user by
 **D1. One Python backend, the platform API, serves the platform operations
 to the portal, `olf`'s platform commands and agents.** It serves a versioned
 HTTP API (`/api/v1`) and is a platform-phase component
-([ADR 0002](0002-deployment-lifecycle.md)), deployed by Terraform and pinned by
-digest in `release/component-catalog.yaml` (the last published image, bumped
-after each release; `PLATFORM_API_IMAGE` overrides it; on kind,
-`BUILD_PLATFORM_API_IMAGE` or a non-amd64 host builds from source). It
-reads no user code at startup. It is the `openlakeforge-platform-api`
+([ADR 0002](0002-deployment-lifecycle.md)), deployed by Terraform. The
+repository pins no image of it. A release stamps the digest it published into
+the catalog it packages. A source checkout deploys
+`platform-api:src-<hash>`, named after the Dockerfile, the lock file, the
+package sources and the Python base image; every merge to `main` publishes it,
+scanned and unsigned, and never overwrites a tag. `PLATFORM_API_IMAGE`
+overrides both; on kind, `BUILD_PLATFORM_API_IMAGE` or a non-amd64 host builds
+from source. It reads no user code at startup. It is the `openlakeforge-platform-api`
 distribution in `packages/platform-api/` with its image in
 `images/platform-api/`, is not published to PyPI and keeps its own locked environment. The same image runs the alert evaluator
 ([ADR 0023](0023-alert-evaluation-and-webhook-delivery.md)) as a separate
@@ -246,3 +249,5 @@ this decision owns how the routes read it. Enforced by:
 - 2026-12-18 (#1947): D3: on Scaleway the API's keys are scoped by IAM verbs,
   not by prefix.
 - 2026-12-28: D7 gains `get` on the log collector's DaemonSet.
+- 2026-12-31 (#1928): D1: a source checkout deploys the image named after its
+  sources, published from `main`; the committed catalog pin is gone.

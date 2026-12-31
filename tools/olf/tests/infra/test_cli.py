@@ -750,6 +750,8 @@ class _Engine:
 
     def require_current_superset_image(self) -> None: ...
 
+    def require_published_platform_api_image(self) -> None: ...
+
     def deploy(self, phase) -> None:
         self.deployed.append(phase.value)
 

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from olf.common import registry, source_images
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, UnsupportedProviderError
 from olf.common.deployment.local.config import ImageSettings
@@ -290,3 +291,28 @@ def test_deploy_from_an_installed_package_ignores_a_pending_change(tmp_path: Pat
     engine.deploy(DeploymentPhase.PLATFORM)
 
     assert "platform_up" in provider.calls
+
+
+@pytest.mark.parametrize("phase", [DeploymentPhase.ALL, DeploymentPhase.PLATFORM])
+def test_deploy_applies_nothing_when_the_platform_api_image_is_not_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: DeploymentPhase
+) -> None:
+    monkeypatch.setattr(registry, "anonymous_manifest_status", lambda image, **_: 404)
+    provider = _FakeProvider(_runnable_project(tmp_path))
+    provider.platform_api_image = lambda: source_images.PLATFORM_API_SOURCE_PREFIX + "0" * 12
+
+    with pytest.raises(DeploymentPreconditionError, match="is not published"):
+        DeploymentEngine(provider).deploy(phase)
+
+    assert provider.calls == []
+
+
+def test_plan_and_destroy_do_not_ask_the_registry(tmp_path: Path) -> None:
+    provider = _FakeProvider(_runnable_project(tmp_path))
+    provider.platform_api_image = lambda: pytest.fail("only an apply needs the image to exist")
+    provider.plan = lambda phase: False
+
+    DeploymentEngine(provider).plan()
+    DeploymentEngine(provider).destroy(DeploymentPhase.PLATFORM)
+
+    assert provider.calls == ["platform_down"]

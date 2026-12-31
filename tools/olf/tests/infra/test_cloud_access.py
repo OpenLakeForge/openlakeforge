@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -43,7 +44,7 @@ def test_platform_api_image_env_overrides_the_catalog(tmp_path: Path) -> None:
 def test_access_without_an_image_fails_closed_naming_the_override(tmp_path: Path) -> None:
     config = unpublished_access_config(tmp_path, Provider.SCALEWAY)
 
-    with pytest.raises(DeploymentPreconditionError, match="PLATFORM_API_IMAGE.*catalog has no pin"):
+    with pytest.raises(DeploymentPreconditionError, match="PLATFORM_API_IMAGE.*no source checkout"):
         require_platform_api_image(config, access_variables(config, {}))
 
 
@@ -105,3 +106,23 @@ def test_acme_dns01_reaches_the_root_as_names_only_and_is_absent_without_it(tmp_
         "secret_name": "cloudflare-api-token",
         "secret_key": "api-token",
     }
+
+
+def test_a_source_checkout_without_a_stamped_digest_deploys_the_image_of_its_sources(tmp_path: Path) -> None:
+    config = unpublished_access_config(tmp_path, Provider.SCALEWAY)  # reads the chart catalog, so write after
+    (tmp_path / "images/platform-api").mkdir(parents=True)
+    (tmp_path / "images/platform-api/Dockerfile").write_text("FROM base\n")
+    catalog = tmp_path / "release/component-catalog.yaml"
+    catalog.parent.mkdir(parents=True, exist_ok=True)
+    catalog.write_text("components:\n  images:\n    project_code_base: python:3\n")
+
+    assert "platform_api_image" not in access_variables(config, {})  # not a checkout: nothing to name it after
+
+    (tmp_path / ".git").mkdir()
+    named = access_variables(config, {})["platform_api_image"]
+    assert re.fullmatch(r"ghcr\.io/openlakeforge/openlakeforge/platform-api:src-[0-9a-f]{12}", named)
+
+    catalog.write_text(f"components:\n  images:\n    platform_api: {_PINNED}\n")
+    assert access_variables(config, {})["platform_api_image"] == _PINNED
+    override = {"PLATFORM_API_IMAGE": "ghcr.io/acme/api:2"}
+    assert access_variables(config, override)["platform_api_image"] == "ghcr.io/acme/api:2"

@@ -7,13 +7,21 @@ imports from `packages/lakehouse-services/` and `packages/core/`, from source on
 under uvicorn on port 8080, as `nobody`, and writes nothing, so the pod can
 mount its root filesystem read-only.
 
-The release workflow builds, signs and publishes it by digest with the other
-first-party images, and stamps its digest into the catalog it ships as
-`components.images.platform_api`. The source tree's catalog pins the last
-published image under the same key, bumped after each release, as it pins
-Superset. Every provider (kind, onprem, Scaleway, OVHcloud) deploys that pin,
-and `PLATFORM_API_IMAGE` overrides it with an image the cluster can pull; on
-kind, olf loads it into the nodes. Deployments do not build it.
+Every provider that deploys the API (kind, onprem, Scaleway, OVHcloud) takes
+the first of:
+
+| Image | When |
+| --- | --- |
+| `PLATFORM_API_IMAGE` | Set to an image the cluster can pull |
+| `components.images.platform_api`, by digest | An installed `olf`: the release workflow builds, signs and publishes the image, and stamps its digest into the catalog it ships |
+| `ghcr.io/openlakeforge/openlakeforge/platform-api:src-<hash>` | A source checkout: the hash covers the Dockerfile, `requirements.lock`, the package sources and the catalog's `project_code_base` |
+
+`.github/workflows/platform-api-image.yml` publishes the `src-` image of every
+merge to `main`, after the release's Trivy gate. It takes a few minutes, never
+overwrites a tag and signs nothing. Before an apply, `olf` asks the registry for
+the image and stops if it is not there: wait and deploy again, or, for sources
+that are not on `main`, use one of the two overrides. If the registry cannot be
+asked, `olf` warns and goes on. On kind, olf loads the image into the nodes.
 
 To develop the API, build it from the checkout and load it into kind instead,
 as `BUILD_SUPERSET_IMAGE` does for Superset (also the default on a non-amd64

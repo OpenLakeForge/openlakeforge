@@ -6,7 +6,6 @@ hard-requires `kind` (kubeconfig export, `kind get nodes` during prefetch).
 
 from __future__ import annotations
 
-import hashlib
 import json
 import platform
 from collections.abc import Callable, Mapping
@@ -21,6 +20,7 @@ from olf.common.image_build import (
     build_query_gateway_image,
     build_superset_image,
 )
+from olf.common.source_images import PLATFORM_API_SOURCES, source_hash
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.project_revision import LOCAL_IMAGE_REPOSITORY, is_local_image
 
@@ -134,17 +134,7 @@ class SourceImage:
 
 # The key names the image in `config.images` (`<key>_repository`) and in Terraform (`<key>_image`).
 SOURCE_IMAGES = {
-    "platform_api": SourceImage(
-        "platform API",
-        (
-            "images/platform-api/Dockerfile",
-            "images/platform-api/requirements.lock",
-            "packages/core/openlakeforge_core",
-            "packages/lakehouse-services/openlakeforge_services",
-            "packages/platform-api/openlakeforge_platform_api",
-        ),
-        build_platform_api_image,
-    ),
+    "platform_api": SourceImage("platform API", PLATFORM_API_SOURCES, build_platform_api_image),
     "duckdb_query": SourceImage("DuckDB query", ("images/duckdb-query",), build_duckdb_query_image),
     # The package directory, not its parent, which holds a `.venv` and test caches the image does not copy.
     "query_gateway": SourceImage(
@@ -166,13 +156,10 @@ def source_image(name: str, config: LocalDeploymentConfig) -> str:
     resolve the same reference the apply loads without building anything, and
     a changed source still changes the pod spec, so the pod rolls.
     """
-    root = config.paths.distribution_root
-    digest = hashlib.sha256(config.images.project_code_python_base_image.encode())
-    for source in SOURCE_IMAGES[name].sources:
-        for path in [root / source, *sorted((root / source).rglob("*"))]:
-            if path.is_file() and "__pycache__" not in path.parts:
-                digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes())
-    return f"{getattr(config.images, f'{name}_repository')}:local-{digest.hexdigest()[:12]}"
+    digest = source_hash(
+        config.paths.distribution_root, SOURCE_IMAGES[name].sources, config.images.project_code_python_base_image
+    )
+    return f"{getattr(config.images, f'{name}_repository')}:local-{digest}"
 
 
 def prepare_source_image(
@@ -180,7 +167,7 @@ def prepare_source_image(
 ) -> None:
     """Make the `image` the deploy chose for `name` available to kind.
 
-    The source-named reference is built from the checkout; any other (a catalog pin or `<NAME>_IMAGE`) is loaded as
+    The source-named reference is built from the checkout; any other (a published image or `<NAME>_IMAGE`) is loaded as
     it is.
     """
     if image != source_image(name, config):

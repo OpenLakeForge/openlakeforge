@@ -46,6 +46,7 @@ from olf.common.deployment.project_code import release_stamped_image
 from olf.common.deployment.staged_terraform import write_backend_config
 from olf.common.profile import AlertReceiver, QueryEngine
 from olf.common.release._manifest import load_catalog
+from olf.common.source_images import require_published
 from olf.common.terraform_state import (
     S3StateBackend,
     StateStatus,
@@ -367,10 +368,10 @@ def platform_api_variables(config: LocalDeploymentConfig, environ: Mapping[str, 
     """The platform API is served on the portal's host, so it is deployed with spec.access: it validates tokens
     against the issuer under spec.identity, and serves every caller anonymously without one (ADR 0021, decision 8).
     The alert evaluator runs the same image, so alert receivers build it too, as does the quality reconciler (ADR
-    0007) for each governed stage. Kind, onprem, Scaleway and OVHcloud deploy `PLATFORM_API_IMAGE`, else the catalog
-    pin, as Superset deploys its own; on kind `BUILD_PLATFORM_API_IMAGE`, or a non-amd64 host the published image does
-    not serve, builds it from source instead, under a reference computed from its sources. This is the one place that
-    decides, so a plan and the apply after it name the same image."""
+    0007) for each governed stage. Kind, onprem, Scaleway and OVHcloud deploy `pinned_platform_api_image`; on kind
+    `BUILD_PLATFORM_API_IMAGE`, or a non-amd64 host the published image does not serve, builds it from source instead,
+    under a reference computed from its sources. This is the one place that decides, so a plan and the apply after it
+    name the same image."""
     if not needs_platform_api(config):
         return {}
     env = os.environ if environ is None else environ
@@ -951,6 +952,7 @@ def prepare_targets(config: LocalDeploymentConfig, tools: Toolkit, *, env: Mappi
     init_platform(config, tools, env=env)
     require_no_stage_removal(config, tools, kube_context=config.kube_context, env=env)
     require_no_bucket_rename(config, tools, env=env)
+    require_published(platform_api_variables(config).get("platform_api_image"))
 
 
 def plan_targets(
@@ -1104,7 +1106,7 @@ def require_published_platform_images(config: LocalDeploymentConfig) -> None:
     if config.images.platform_api_build:
         raise DeploymentPreconditionError(
             "BUILD_PLATFORM_API_IMAGE builds the platform API and loads it into kind, which an onprem cluster does "
-            f"not have; unset it to deploy the catalog-pinned image, or set {PLATFORM_API_IMAGE_ENV} to one your "
+            f"not have; unset it to deploy the published image, or set {PLATFORM_API_IMAGE_ENV} to one your "
             "cluster can pull."
         )
 
