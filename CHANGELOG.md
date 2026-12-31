@@ -15,14 +15,6 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
-## [Unreleased]
-
-### Fixed
-
-- When the Kubernetes API of a cloud cluster stops answering, `olf infra destroy` no longer tells you to run the
-  foundation phase. It says that the platform cannot be destroyed, gives the command that destroys the cluster so its
-  nodes stop billing, and lists the cloud resources in the platform's Terraform state to remove by hand (#1841).
-
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in
