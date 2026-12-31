@@ -81,7 +81,7 @@ for how a release is cut and verified.
   one. The host changes from `trino.<base_domain>` to `trino-<stage>.<base_domain>`, which needs a DNS record when the
   domain has no wildcard. The copies of the stages' storage Secrets in `olf-system` stay behind, unused; you may
   delete them.
-- With several enabled stages, the cluster needs room for one Trino each: 500m CPU and 2Gi of memory at `small`, 2 CPU
+- With several enabled stages, the cluster needs room for one Trino each: 250m CPU and 2.5Gi of memory at `small`, 2 CPU
   and 10Gi at `medium`, 4 CPU and 20Gi at `large`. The node pool follows only the largest stage's size, so check the
   free capacity before you upgrade.
 
