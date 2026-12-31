@@ -78,7 +78,9 @@ def test_login_goes_through_the_issuer_with_least_privilege_and_a_bounded_sessio
     cfg = olf_superset.settings(_cfg(DEX), "the-secret")
     remote = cfg["OAUTH_PROVIDERS"][0]["remote_app"]
 
+    # Without an internal_url the issuer is discovered at its public URL.
     assert remote["server_metadata_url"] == "https://auth.olf.localhost/.well-known/openid-configuration"
+    assert "access_token_url" not in remote
     assert remote["client_kwargs"]["scope"] == "openid email profile groups offline_access"
     assert remote["client_secret"] == "the-secret"
     assert cfg["AUTH_USER_REGISTRATION_ROLE"] == "olf_no_access"
@@ -86,6 +88,37 @@ def test_login_goes_through_the_issuer_with_least_privilege_and_a_bounded_sessio
     assert cfg["PERMANENT_SESSION_LIFETIME"] == 15 * 60
     assert cfg["SESSION_REFRESH_EACH_REQUEST"] is False
     assert cfg["LOGOUT_REDIRECT_URL"] == SIGN_OUT
+
+
+INTERNAL = "http://dex.olf-system.svc.cluster.local:5556"
+
+
+def test_a_deployed_issuer_sends_the_browser_public_and_the_pod_to_the_service() -> None:
+    cfg = olf_superset.settings({**_cfg(DEX), "internal_url": f"{INTERNAL}/"}, "s")
+    remote = cfg["OAUTH_PROVIDERS"][0]["remote_app"]
+
+    assert remote["authorize_url"] == "https://auth.olf.localhost/auth"
+    assert remote["access_token_url"] == f"{INTERNAL}/token"
+    assert remote["jwks_uri"] == f"{INTERNAL}/keys"
+    assert remote["userinfo_endpoint"] == f"{INTERNAL}/userinfo"
+    # Without discovery these are what Authlib checks the ID token against.
+    assert remote["issuer"] == "https://auth.olf.localhost"
+    assert remote["id_token_signing_alg_values_supported"] == ["RS256"]
+    assert "server_metadata_url" not in remote
+
+
+@pytest.mark.parametrize(
+    ("internal_url", "token_uri"),
+    [(None, "https://auth.olf.localhost/token"), (INTERNAL, f"{INTERNAL}/token")],
+)
+def test_the_per_user_trino_token_is_requested_from_the_pod_and_authorized_in_the_browser(
+    internal_url: str | None, token_uri: str
+) -> None:
+    cfg = {**_cfg(DEX), "internal_url": internal_url, "database_redirect_uri": "x"}
+    client = olf_superset.trino_settings(cfg, "s")["DATABASE_OAUTH2_CLIENTS"]["Trino"]
+
+    assert client["token_request_uri"] == token_uri
+    assert client["authorization_request_uri"] == "https://auth.olf.localhost/auth"
 
 
 def test_viewers_hold_the_native_read_only_role_and_anonymous_visitors_hold_nothing() -> None:

@@ -66,7 +66,7 @@ are not reused.
 | F1 | any (the host, through kind's 80 and 443 mappings) | Traefik | 8443; 8000 in plain-HTTP mode (`tls: none`), allowed in both | `traefik.yaml`, `kind-cluster.yaml`; the hostPort passes through the CNI's portmap |
 | F2 | Traefik | oauth2-proxy (every floor) | 4180 | forwardAuth address in `modules/access/perimeter` |
 | F3 | Traefik | Dex 5556, portal 8080, platform API 8080, OpenMetadata 8585 (`olf-system`); Superset 8088 and Dagster webserver 80 (stage) | per route | `service_routes` and `ingress_routes` (the platform API's `/api` path) in `contracts.tf` |
-| F4 | OpenMetadata; Superset's web pods (`app=superset`) in each stage namespace | Traefik | 8443, 8000 | the issuer's public URL through the CoreDNS rewrite: OpenMetadata's discovery and token requests, and Superset's sign-in and its per-user Trino token's exchange and refresh until #1092. No other stage pod calls a public route, so the stage side names Superset's web pods (rendered as `olf-flows-f4`), not the namespace; `olf check flows` rejects a row that opens Traefik to a whole stage namespace |
+| F4 | OpenMetadata | Traefik | 8443, 8000 | the issuer's public URL through the CoreDNS rewrite: OpenMetadata's discovery and token requests. No stage pod calls a public route; `olf check flows` rejects a row that opens Traefik to a whole stage namespace |
 | F5 | every managed pod | CoreDNS in `kube-system` (`k8s-app=kube-dns`) | 53 UDP and TCP | every pod resolves; `*.<base_domain>` is rewritten to Traefik |
 | F6 | Dex, Polaris, OpenMetadata, the Postgres bootstrap and Polaris metastore bootstrap Jobs; the stage namespaces (Superset, Dagster) | PostgreSQL | 5432 | `postgresql_contract`; `stage_databases`. The Postgres bootstrap Job's pods carry the Postgres labels, so they have their own row |
 | F7 | Polaris | SeaweedFS S3 | 8333 | table metadata written to the warehouse bucket; not traced in the module |
@@ -89,7 +89,7 @@ are not reused.
 | F28 | Dex | any address outside the pod and Service ranges | 443 | `github.com` and `api.github.com` at every login and refresh |
 | F29 | Dex | the Dex e2e's stub GitHub pod (label `openlakeforge.io/e2e=github-stub`, #405) | 8443 | the connector `hostName` is `olf-e2e-github.olf-system.svc`; F28 excludes the pod and Service ranges |
 | F30 | the role-sync CronJob (`openlakeforge.io/job=openmetadata-role-sync`) | any address outside the pod and Service ranges | 443 | team members from `api.github.com`; its calls to OpenMetadata ride F13 |
-| F31 | oauth2-proxy; Polaris; the platform API; OpenMetadata; each stage's query gateway | Dex | 5556 | the signing keys for people's tokens and the perimeter's code exchange, over Dex's Service (ADR 0013, decision 8) |
+| F31 | oauth2-proxy; Polaris; the platform API; OpenMetadata; Superset's web pods (`app=superset`) in each stage namespace; each stage's query gateway | Dex | 5556 | the signing keys for people's tokens and the code exchange, over Dex's Service (ADR 0013, decision 8): for Superset its sign-in and its per-user Trino token's exchange and refresh. From a stage only those web pods (rendered as `olf-flows-f31`) reach Dex |
 | F32 | the platform API | Dagster webserver 80 (stage); OpenMetadata 8585 | 80, 8585 | its read endpoints (ADR 0021): each stage's GraphQL URL (`dagster_graphql_urls`), and OpenMetadata with the caller's token (`openmetadata_url`). Dagster checks nothing, so this row and the permission matrix are its only controls |
 | F33 | the platform API | SeaweedFS S3 | 8333 | archived logs with the read-only key `openlakeforge-platform-api-logs` (`Read` and `List` on each stage's `logs/k8s/` and `logs/v2/`, and on `platform/logs/v2/`); audit records with `openlakeforge-platform-api-audit` (`Write` on `audit/platform-api/`); the files explorer with `openlakeforge-platform-api-files`; the per-stage quality reader and the alert-state reader |
 | F34 | Dagster run pods (`app.kubernetes.io/component=run_worker`) of a stage whose profile declares `spec.stages.<stage>.source_egress.ports` | any address outside the pod and Service ranges | the declared ports, TCP | Bronze sources reading an external API or database (#660); rendered as its own policy `olf-flows-f34` in that stage only |
@@ -114,7 +114,7 @@ are not reused.
 | F53 | the quality reconciler | SeaweedFS S3 | 8333 | key `openlakeforge-quality-sync-<stage>`: `Read` and `List` on the stage's `run-artifacts/quality/*`; `Read`, `Write` and `List` on its `quality-sync/*` |
 
 | F54 | the cert-manager controller; Traefik | any address 443 and 80; Traefik 8000; the HTTP-01 solver pod (`acme.cert-manager.io/http01-solver=true`) | 80, 443, 8000, 8089 | rendered by the `s3-cloud` root when cert-manager is deployed: the ACME server, the challenge's self-check through the public address (or Traefik, if the CNI translates it first), and Traefik's call to the solver. With `spec.access.acme_dns01` the 8000 and 8089 rows are not rendered, and the controller instead reaches any address on 53 (UDP and TCP), the public resolvers its propagation self-check queries; Cloudflare's API rides the 443 row |
-| F55 | OpenMetadata; on-prem also Superset's web pods (`app=superset`) | any address outside the pod and Service ranges | 443; on-prem 80 with `tls: none` | rendered by the `local` root for `onprem` with an issuer: a customer cluster has no CoreDNS rewrite, so the issuer's public URL leads to a node's address, or whatever the customer's DNS names, not to F4's Traefik pod (#1918). Also rendered by the `s3-cloud` root for a published domain: on Scaleway, with no CoreDNS rewrite, the issuer's public URL leaves through the LoadBalancer address, not through F4's Traefik rows (on OVHcloud `coredns-custom` resolves it to Traefik's Service, #1790) |
+| F55 | OpenMetadata | any address outside the pod and Service ranges | 443; on-prem 80 with `tls: none` | rendered by the `local` root for `onprem` with an issuer: a customer cluster has no CoreDNS rewrite, so the issuer's public URL leads to a node's address, or whatever the customer's DNS names, not to F4's Traefik pod (#1918). Also rendered by the `s3-cloud` root for a published domain: on Scaleway, with no CoreDNS rewrite, the issuer's public URL leaves through the LoadBalancer address, not through F4's Traefik rows (on OVHcloud `coredns-custom` resolves it to Traefik's Service, #1790) |
 | F56 | the agent-sandbox controller | kube-apiserver | 443, 6443 | its watches and writes of Sandbox, SandboxClaim, SandboxTemplate and SandboxWarmPool objects and the pods they own; rendered only with `spec.query.engine: duckdb` (#1991) |
 | F57 | the stage's query gateway (`app.kubernetes.io/name=query-gateway`, in `olf-<stage>-query`) | the DuckDB pods (`app=duckdb-query`) in each stage's query namespace `olf-<stage>-query` | 9495 | the TLS sidecar in front of Quack; the gateway's ServiceAccount alone may manage the claims behind those pods (ADR 0026 D5, D8). Rendered only with `spec.query.engine: duckdb` |
 | F58 | the DuckDB pods | Polaris 8181; SeaweedFS S3 8333 | 8181, 8333 | the catalog with the person's own token, and the table files with the credentials Polaris vends. The pods reach nothing else but DNS: not the API server, PostgreSQL, OpenMetadata, another stage or an address outside the cluster, and no stage pod reaches them |
@@ -154,9 +154,9 @@ block it again. The deploy fails if the cluster does not enforce NetworkPolicy
 or does not admit what an allow rule permits. The canary runs in the deploy
 only. `olf e2e` runs `check_network_and_rbac` (flow probes and service-account RBAC checks) in the
 full suite, after the catalog, pipeline, restart-recovery and certificate
-checks. One of its probes pairs F4's stage labels, which must reach Traefik,
-with a pod carrying the run-pod label `app.kubernetes.io/component=run_worker`,
-which must not.
+checks. One of its probes runs a pod carrying the run-pod label
+`app.kubernetes.io/component=run_worker` in a stage namespace, which must not
+reach Traefik.
 The local kind cluster's default CNI (kindnet) passed on the pinned kind
 version, so no other CNI is installed.
 
@@ -272,10 +272,10 @@ pods, PersistentVolumeClaims, Services or NetworkPolicies.
 - Anything running in a stage namespace can reach everything that namespace may
   reach.
 - Any pod allowed to reach Traefik can request the Dex route, `auth.<base_domain>`,
-  because the network cannot name a path. In a stage namespace flow F4 lets
-  only Superset's web pods (`app=superset`) reach Traefik, for their calls to
-  the issuer's public URL; Dagster and run pods cannot, and `olf e2e` checks
-  that a pod with the run-pod label is dropped. User code that sets
+  because the network cannot name a path. No flow lets a stage pod reach
+  Traefik, and `olf e2e` checks that a pod with the run-pod label is dropped.
+  From a stage, flow F31 lets only Superset's web pods (`app=superset`) reach
+  Dex, at its Service. User code that sets
   `app=superset` on a pod still gets through: the label narrows, it does not
   isolate (ADR 0017, D10).
 - kindnet programs a new or restarted pod's policy asynchronously: a fresh pod

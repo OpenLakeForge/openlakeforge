@@ -116,9 +116,9 @@ Flow ids (F1, F2, …) are the `id` of a row of `release/network-flows.yaml`.
 - Anything running in a stage namespace can reach everything that namespace
   may reach (D10).
 - Any pod allowed to reach Traefik (F4) can request `auth.<base_domain>`,
-  which routes the whole of Dex; in a stage namespace that is Superset's web
-  pods only, though the label narrows rather than isolates (D10). Narrowing the
-  route is ADR 0014's follow-up.
+  which routes the whole of Dex; no stage pod is. From a stage, only Superset's
+  web pods reach Dex, at its Service (F31), though the label narrows rather than
+  isolates (D10). Narrowing the route is ADR 0014's follow-up.
 - kindnet programs a new or restarted pod's policy asynchronously, so a fresh
   pod briefly has unrestricted egress; the window is not measured.
 - NetworkPolicy has no hostname selector, so external egress is a port on any
@@ -165,6 +165,7 @@ Flow ids (F1, F2, …) are the `id` of a row of `release/network-flows.yaml`.
 - 2026-11-23 (#1393): D1: the canary runs on every `olf infra deploy`. D4 and E6
   withdrawn.
 - 2026-11-23 (#1399): F4 narrowed to Superset web pods.
+- 2026-12-30 (#1092): no stage pod is on F4; Superset's web pods are on F31.
 - 2026-12-23 (#1998): D5: E7 added, accepted by the maintainer for now.
 - 2026-12-24 (#888): D5: E7 narrowed from every namespace to the query
   namespaces.

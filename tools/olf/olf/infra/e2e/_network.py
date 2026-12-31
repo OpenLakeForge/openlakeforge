@@ -3,8 +3,8 @@
 Positive: every flow row tagged T whose two ends are pods (or the API server)
 connects, from a probe pod carrying the source's namespace and labels.
 Negative: a pod with no allowed flow cannot reach Trino, Polaris, PostgreSQL,
-OpenMetadata or Dex, and a Dagster run pod cannot reach the ingress that F4's
-stage pods reach. RBAC: `kubectl auth can-i --as=<ServiceAccount>` is denied
+OpenMetadata or Dex, and a Dagster run pod cannot reach the ingress, which only
+stage pods a flow row names may. RBAC: `kubectl auth can-i --as=<ServiceAccount>` is denied
 operations the ADR does not document.
 
 F20, F21 and F47 also have probes of their own, which do not read the tag: every
@@ -59,8 +59,8 @@ PROTECTED = ("postgresql", "polaris", "openmetadata", "dex")
 # runs one shared in the platform namespace, which every stage reaches (ADR 0017).
 TRINO_LABELS = {"app.kubernetes.io/name": "trino", "app.kubernetes.io/component": "coordinator"}
 TRINO_PORTS = [8080]
-# The ingress routes the whole of Dex, so a stage reaches it only from the pods F4 names. The denied probe carries the
-# label Dagster's run launcher sets on every run pod, which F34 also selects on.
+# The ingress routes the whole of Dex, so a stage reaches it only from the pods a row names. The denied probe carries
+# the label Dagster's run launcher sets on every run pod, which F34 also selects on.
 INGRESS = "traefik"
 RUN_POD_LABELS = {"app.kubernetes.io/component": "run_worker"}
 # The unlisted neighbour for egress to the API server and the nodes: a policy selects it, no F20 or F47 row lists it and
@@ -445,22 +445,20 @@ def check_negative_flows(cfg: E2EConfig, document: dict[str, Any], served: froze
 
 
 def ingress_callers(document: dict[str, Any]) -> tuple[list[dict[str, str]], list[int]]:
-    """The pod labels of the stage sources that may reach the ingress, and the ports their rows open."""
+    """The pod labels of the stage sources that may reach the ingress, and every port a row opens on it."""
     labels = document["workloads"][INGRESS]
-    callers: list[dict[str, str]] = []
-    ports: list[int] = []
-    for row in document["flows"]:
-        if row["to"].get("pods") != labels:
-            continue
-        listed = row["from"] if isinstance(row["from"], list) else [row["from"]]
-        sources = [source for source in listed if source["scope"] == "stage"]
-        callers += [source.get("pods", {}) for source in sources]
-        ports += [int(port) for port in row["ports"]] if sources else []
-    return callers, list(dict.fromkeys(ports))
+    callers = [
+        source.get("pods", {})
+        for row in document["flows"]
+        if row["to"].get("pods") == labels
+        for source in (row["from"] if isinstance(row["from"], list) else [row["from"]])
+        if source["scope"] == "stage"
+    ]
+    return callers, workload_ports(document, INGRESS)
 
 
 def check_ingress_callers(cfg: E2EConfig, document: dict[str, Any]) -> None:
-    log.step("Checking that only the F4 pods of a stage namespace reach the ingress...")
+    log.step("Checking that only the named pods of a stage namespace reach the ingress...")
     ip = _pod_ip(cfg, cfg.platform_namespace, document["workloads"][INGRESS])
     if ip is None:
         log.info("Skipping: no ingress is deployed.")
@@ -468,7 +466,9 @@ def check_ingress_callers(cfg: E2EConfig, document: dict[str, Any]) -> None:
     callers, ports = ingress_callers(document)
     allowed = {(INGRESS, port) for port in ports}
     cases = [(labels, allowed) for labels in callers] + [(RUN_POD_LABELS, set())]
-    served = False
+    # With no stage caller nothing here can prove the ingress served, so a refusal (kube-router rejects where kindnet
+    # drops) counts as a drop: the stage probes of `check_negative_flows` have shown that a probe pod connects.
+    served = not callers
     problems: list[str] = []
     for index, (labels, open_to) in enumerate(cases):
         with _probe_pod(cfg, cfg.namespace, labels, f"olf-e2e-ingress-{index}") as pod:

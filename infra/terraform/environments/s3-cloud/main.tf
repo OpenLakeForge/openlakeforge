@@ -495,17 +495,16 @@ module "superset" {
   postgresql_contract = local.stage_metadata_database_contracts[each.key]
   public_admin        = local.public_admin
   oidc = !local.identity_deployed ? null : {
-    issuer_url   = local.identity_oidc.issuer_url
-    role_claim   = local.identity_oidc.role_claim
-    role_mapping = local.identity_oidc.role_mapping
-    grants       = local.identity_roles.grants.reporting
-    sign_out_url = local.sign_out_url
-    scope        = local.identity_scope
-    client_id    = local.identity_oidc.clients.superset.client_id
-    secret_ref   = local.identity_oidc.clients.superset.secret_ref
-    # Let's Encrypt chains to a public root, so there is no CA to append.
-    ca_configmap_name = null
-    secret_namespace  = kubernetes_namespace_v1.shared.metadata[0].name
+    issuer_url       = local.identity_oidc.issuer_url
+    role_claim       = local.identity_oidc.role_claim
+    role_mapping     = local.identity_oidc.role_mapping
+    grants           = local.identity_roles.grants.reporting
+    sign_out_url     = local.sign_out_url
+    scope            = local.identity_scope
+    client_id        = local.identity_oidc.clients.superset.client_id
+    secret_ref       = local.identity_oidc.clients.superset.secret_ref
+    secret_namespace = kubernetes_namespace_v1.shared.metadata[0].name
+    internal_url     = local.identity_oidc.internal_url
 
     database_redirect_uri = "${local.route_scheme}://superset-${each.key}.${local.base_domain}/api/v1/database/oauth2/"
     people_catalog        = "lakehouse_${each.key}"

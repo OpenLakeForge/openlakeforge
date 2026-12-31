@@ -1,4 +1,6 @@
-# An issuer behind a public certificate (a published cloud, Let's Encrypt) has no local CA to mount or append.
+# Superset exchanges codes, fetches keys and requests its per-user Trino token at a deployed issuer's Service
+# (ADR 0013, decision 8), so no pod mounts or trusts a private CA for an issuer call. An issuer without
+# internal_url is discovered at its public URL.
 
 mock_provider "helm" {}
 mock_provider "kubernetes" {}
@@ -24,30 +26,20 @@ variables {
     client_id             = "superset"
     secret_ref            = { name = "oidc-client-superset", key = "client-secret" }
     secret_namespace      = "olf-system"
-    ca_configmap_name     = null
     database_redirect_uri = "https://superset-dev.data.example.com/api/v1/database/oauth2/"
     people_catalog        = "lakehouse_dev"
   }
 }
 
-run "no_ca_configmap_mounts_no_ca_and_appends_none" {
+run "an_issuer_without_a_service_is_left_to_discovery" {
   command = plan
-
-  assert {
-    condition = !anytrue(flatten([
-      for doc in helm_release.superset.values : [
-        for m in try(yamldecode(doc).extraVolumeMounts, []) : m.mountPath == "/etc/olf/oidc-ca"
-      ]
-    ]))
-    error_message = "a null ca_configmap_name must mount no CA volume"
-  }
 
   assert {
     condition = anytrue([
       for doc in helm_release.superset.values : startswith(try(yamldecode(doc).configOverrides.openlakeforge_oidc, ""), "import json, os, sys\n")
-      && strcontains(try(yamldecode(doc).configOverrides.openlakeforge_oidc, ""), "\nif False:\n")
+      && strcontains(try(yamldecode(doc).configOverrides.openlakeforge_oidc, ""), "\"internal_url\":null")
     ])
-    error_message = "the OIDC override is flush Python (it starts at column 0) and skips the CA bundle"
+    error_message = "the OIDC override is flush Python (it starts at column 0) and carries no internal_url"
   }
 
   # The chart renders extraConfigs and configOverrides through Helm's `tpl`, which would read a double brace as a template.
@@ -67,35 +59,38 @@ run "no_ca_configmap_mounts_no_ca_and_appends_none" {
   }
 }
 
-run "a_ca_configmap_is_mounted_and_appended" {
+run "an_issuer_service_reaches_the_settings_and_no_ca_is_mounted" {
   command = plan
 
   variables {
     oidc = {
-      issuer_url            = "https://auth.olf.test"
+      issuer_url            = "https://auth.olf.localhost"
+      internal_url          = "http://dex.olf-system.svc.cluster.local:5556"
       role_claim            = "groups"
       role_mapping          = { data_engineer = ["acme:eng"] }
       grants                = {}
-      sign_out_url          = "https://oauth2.olf.test/oauth2/sign_out"
+      sign_out_url          = "https://oauth2.olf.localhost/oauth2/sign_out"
       scope                 = "openid email profile"
       client_id             = "superset"
       secret_ref            = { name = "oidc-client-superset", key = "client-secret" }
       secret_namespace      = "olf-system"
-      ca_configmap_name     = "olf-local-ca"
-      database_redirect_uri = "https://superset-dev.olf.test/api/v1/database/oauth2/"
+      database_redirect_uri = "https://superset-dev.olf.localhost/api/v1/database/oauth2/"
       people_catalog        = "lakehouse_dev"
     }
   }
 
   assert {
-    condition = anytrue(flatten([
-      for doc in helm_release.superset.values : [
-        for m in try(yamldecode(doc).extraVolumeMounts, []) : m.mountPath == "/etc/olf/oidc-ca"
-      ]
-      ])) && anytrue([for doc in helm_release.superset.values : strcontains(doc, "olf-local-ca")]) && anytrue([
-      for doc in helm_release.superset.values : startswith(try(yamldecode(doc).configOverrides.openlakeforge_oidc, ""), "import json, os, sys\n")
-      && strcontains(try(yamldecode(doc).configOverrides.openlakeforge_oidc, ""), "\nif True:\n    with open(\"/tmp/olf-ca-bundle.pem\"")
+    condition = anytrue([
+      for doc in helm_release.superset.values : strcontains(try(yamldecode(doc).configOverrides.openlakeforge_oidc, ""), "http://dex.olf-system.svc.cluster.local:5556")
     ])
-    error_message = "a CA ConfigMap is mounted and appended to the trust bundle"
+    error_message = "Superset's settings must carry the issuer's internal_url"
+  }
+
+  assert {
+    condition = !anytrue([
+      for doc in helm_release.superset.values :
+      strcontains(doc, "olf-local-ca") || strcontains(doc, "oidc-ca") || strcontains(doc, "REQUESTS_CA_BUNDLE")
+    ])
+    error_message = "Superset must not mount or trust the local CA: it reaches the issuer over its Service"
   }
 }

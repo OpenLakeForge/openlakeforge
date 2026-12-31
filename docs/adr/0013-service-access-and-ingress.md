@@ -96,11 +96,11 @@ pages](../reference/deployment-profile.md#specaccess) instead. Enforced by:
 
 **D8. Pods reach the issuer at its Service, not at its public URL.** The public
 URL is the token's `iss` and is compared as a string. The perimeter proxy,
-Polaris and the platform API fetch keys and redeem codes at the contract's
-`internal_url` (ADR 0014), over plain HTTP; an `external` issuer has none and is
-reached at its trusted public URL. OpenMetadata and Superset still call the
+Polaris, the platform API and Superset fetch keys and redeem codes at the
+contract's `internal_url` (ADR 0014), over plain HTTP; an `external` issuer has
+none and is reached at its trusted public URL. OpenMetadata still calls the
 public URL, so the local root keeps a CoreDNS `rewrite` to Traefik and publishes
-its CA to them; with `tls: external` there is no rewrite.
+its CA to it; with `tls: external` there is no rewrite.
 [Mechanics](../architecture/identity/identity-perimeter-and-adapter.md#local-cluster-notes).
 Enforced by: `infra/terraform/modules/access/in-cluster-resolution`.
 
@@ -127,7 +127,7 @@ HTTPS says `tls: local-ca`, as the conformance profile does.
   and a cluster created before the mapping must be recreated. `olf infra deploy`
   checks the ports and the TLS mode before it creates the cluster.
 - The CoreDNS rewrite and `olf-local-ca` stay until OpenMetadata (no token-URL
-  override) and Superset (#1092) use `internal_url`.
+  override) uses `internal_url`.
 - Whether cert-manager is still needed with `tls: none` is open (#391).
 - AWS and Azure reach services by port-forward until their mapping (#274).
 
@@ -171,6 +171,7 @@ HTTPS says `tls: local-ca`, as the conformance profile does.
 - 2026-11-09 (#983): D9: Trino has no certificate.
 - 2026-11-09 (#990): D1, D6, D8: the local adapter for `external`.
 - 2026-11-11 (#991): D8: in-cluster callers reach Dex at `internal_url`.
+- 2026-12-30 (#1092): D8: Superset reaches Dex at `internal_url` too.
 - Undated: D9: the local CA is backed up only with `local-ca`.
 - 2026-12-08 (#1673): D5, D9: Scaleway and OVHcloud accept `tls: none` on
   `*.localhost`.
