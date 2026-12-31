@@ -72,7 +72,9 @@ def stage_catalog(stage: str) -> str:
     return f"lakehouse_{stage}"
 
 
-def run_statement(url: str, sql: str, *, bearer: Callable[[], str], user: str, stage: str) -> TrinoResult:
+def run_statement(
+    url: str, sql: str, *, bearer: Callable[[], str], user: str, stage: str, tls: str = "local-ca"
+) -> TrinoResult:
     """The person's token is also the `token` extra credential their stage's catalog hands to Polaris."""
     client = TrinoStatementClient(url, catalog=stage_catalog(stage), user=user, source=SOURCE, send=sessions.send)
     try:
@@ -80,10 +82,7 @@ def run_statement(url: str, sql: str, *, bearer: Callable[[], str], user: str, s
     except TrinoQueryError as exc:
         raise sessions.PlatformError(explain(exc.error, stage)) from exc
     except TrinoTlsError as exc:
-        raise sessions.PlatformError(
-            f"cannot verify the TLS certificate of {urlsplit(url).hostname}. A local deployment uses its own CA: "
-            "run `olf infra access trust`, then set REQUESTS_CA_BUNDLE to the certificate file it writes"
-        ) from exc
+        raise sessions.PlatformError(sessions.tls_failure(tls, urlsplit(url).hostname)) from exc
     except TrinoAuthError as exc:
         raise sessions.PlatformError("Trino or the perimeter refused your session; run `olf login`") from exc
     except TrinoForbiddenError as exc:
@@ -249,6 +248,7 @@ def query(
                 bearer=lambda: sessions.active_session(instance).id_token,
                 user=str(claims["email"]),
                 stage=stage,
+                tls=instance.tls,
             )
     except (sessions.PlatformError, OSError, ValueError) as exc:
         raise typer.Exit(code=fail(str(exc))) from exc

@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding |
-| Built | local ✔, except D5's discovery document (`olf login` reads the Deployment Profile instead) · on-prem ✔ (k3d lab) · Scaleway, OVHcloud ✔ without `query_api` or per-person queries (#2008) · AWS ✘ · Azure ✘ |
+| Built | local ✔, except D5's discovery document (`olf login` reads the Deployment Profile instead) · on-prem ✔ (k3d lab) · Scaleway, OVHcloud ✔ (per-person queries not yet run on a live cloud, #2008) · AWS ✘ · Azure ✘ |
 
 The routes, their permission rows and what each route does are in the
 [platform API reference](../reference/platform-api.md).
@@ -152,8 +152,9 @@ Enforced by: `modules/access/platform-api/probe_rbac.tf` and its Terraform
 tests, `packages/platform-api/tests/test_service_probes.py`.
 
 **D8. With authentication off, every caller is one anonymous principal
-holding the highest role.** A local profile with `spec.access` and no
-`spec.identity`, allowed only on a `*.localhost` base domain, deploys the API
+holding the highest role.** A profile with `spec.access` and no
+`spec.identity`, allowed only on a `*.localhost` base domain (local, and
+Scaleway or OVHcloud behind a forward), deploys the API
 with no issuer and `anonymous_role`
 ([what the API then does](../reference/platform-api.md#authentication-off));
 D3's service principal is still checked.
@@ -246,3 +247,5 @@ this decision owns how the routes read it. Enforced by:
 - 2026-12-18 (#1947): D3: on Scaleway the API's keys are scoped by IAM verbs,
   not by prefix.
 - 2026-12-28: D7 gains `get` on the log collector's DaemonSet.
+- 2026-12-31 (#2008): D8 also covers Scaleway and OVHcloud behind a forward;
+  their root passes the API its per-person query settings, as the local one does.

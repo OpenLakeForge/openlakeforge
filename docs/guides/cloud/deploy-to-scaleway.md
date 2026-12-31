@@ -161,6 +161,24 @@ olf infra e2e run --env scaleway
 
 It ends with `... e2e validation passed.`
 
+### Query as a signed-in person
+
+A published deployment with GitHub sign-in serves the platform API and each
+stage's Trino, so a person needs the project's Deployment Profile and no
+kubeconfig. `olf runs list` needs the `data-engineer` role; what `olf query`
+reads depends on [your role](../../reference/roles-and-permissions.md#what-each-role-reads-and-writes).
+
+```bash
+olf login
+olf runs list --stage dev
+olf query --stage dev "SHOW SCHEMAS"
+```
+
+The portal's queries go through the same API. Neither path has been run against
+a live Scaleway deployment yet. See
+[Query as yourself](../../reference/cli.md#query-as-yourself) and
+[Read the platform](../../reference/cli.md#read-the-platform).
+
 ## 6. Tear down
 
 ```bash

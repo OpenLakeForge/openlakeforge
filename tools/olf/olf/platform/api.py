@@ -122,10 +122,7 @@ def _send(
             time.sleep(wait)
             response = sessions.send(method, url, headers=headers, timeout=60, stream=sink is not None, **request)
     except requests.exceptions.SSLError as exc:
-        raise sessions.PlatformError(
-            f"cannot verify the TLS certificate of {instance.base_domain}. A local deployment uses its own CA: run "
-            "`olf infra access trust`, then set REQUESTS_CA_BUNDLE to the certificate file it writes"
-        ) from exc
+        raise sessions.PlatformError(sessions.tls_failure(instance.tls, instance.base_domain)) from exc
     except requests.RequestException as exc:
         raise sessions.PlatformError(f"cannot reach the platform API at {url}: {type(exc).__name__}") from exc
     # A streamed success is not read here: its body is the file.

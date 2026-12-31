@@ -50,6 +50,8 @@ class Instance:
     # The routes' scheme, which the API is reached with when there is no issuer to take it from.
     scheme: str = "https"
     query_engine: QueryEngine = QueryEngine.TRINO
+    # `spec.access.tls`: who signs the routes' certificates.
+    tls: str = "local-ca"
 
     @property
     def anonymous(self) -> bool:
@@ -80,12 +82,17 @@ def resolve_instance(profile_file: str) -> Instance:
     scheme = "http" if access.tls == "none" else "https"
     if identity is None:
         # Authentication is off: platform commands run anonymously (ADR 0021, decision 8).
-        return Instance(access.base_domain, "", "", scheme=scheme)
+        return Instance(access.base_domain, "", "", scheme=scheme, tls=access.tls)
     issuer = identity.issuer_url if identity.issuer == "external" else f"{scheme}://auth.{access.base_domain}"
     assert issuer is not None  # validated: issuer 'external' requires issuer_url
     client_id = (identity.client_ids or {}).get(CLI_CLIENT, CLI_CLIENT)
     return Instance(
-        access.base_domain, issuer, client_id, dex=identity.issuer == "github", query_engine=profile.query_engine
+        access.base_domain,
+        issuer,
+        client_id,
+        dex=identity.issuer == "github",
+        query_engine=profile.query_engine,
+        tls=access.tls,
     )
 
 
@@ -117,16 +124,26 @@ def send(method: str, url: str, **kwargs: Any) -> requests.Response:
         socket.getaddrinfo = resolver
 
 
+def tls_failure(tls: str, host: str | None) -> str:
+    """What to check when a certificate does not verify, which depends on who signs it."""
+    if tls == "local-ca":
+        return (
+            f"cannot verify the TLS certificate of {host}. A local deployment uses its own CA: run "
+            "`olf infra access trust`, then set REQUESTS_CA_BUNDLE to the certificate file it writes"
+        )
+    return (
+        f"cannot verify the TLS certificate of {host}. Check that its DNS record points at this deployment and that "
+        "its certificate has been issued, which follows the DNS record"
+    )
+
+
 def discover(instance: Instance) -> Mapping[str, Any]:
     try:
         response = send("GET", f"{instance.issuer.rstrip('/')}/.well-known/openid-configuration", timeout=15)
         response.raise_for_status()
         document = response.json()
     except requests.exceptions.SSLError as exc:
-        raise PlatformError(
-            f"cannot verify the TLS certificate of {instance.issuer}. A local deployment uses its own CA: run "
-            "`olf infra access trust`, then set REQUESTS_CA_BUNDLE to the certificate file it writes"
-        ) from exc
+        raise PlatformError(tls_failure(instance.tls, instance.issuer)) from exc
     except (requests.RequestException, ValueError) as exc:
         raise PlatformError(f"cannot reach the issuer {instance.issuer}: {type(exc).__name__}") from exc
     if not isinstance(document, dict) or not {"authorization_endpoint", "token_endpoint"} <= document.keys():

@@ -103,6 +103,8 @@ locals {
   # Trino's /v1 for a person's own queries (ADR 0019): each stage's query host with its own floor. Only with GitHub
   # sign-in: the perimeter checks their token, and Polaris decides what it reads.
   query_api_enabled = local.identity_dex
+  # The API's query routes: each person's own with Dex, the anonymous principal's without an issuer.
+  api_query_enabled = local.query_api_enabled || !local.identity_enabled
 
   # What Traefik routes: the contract's routes, each tagged with the access group that gates it, plus the perimeter's own
   # login callback and the API, a path on the portal's host rather than a contract route.
@@ -239,6 +241,18 @@ module "platform_api" {
   stages               = sort(keys(local.enabled_stages))
   public_origin        = "${local.route_scheme}://${local.base_domain}"
   dagster_graphql_urls = local.dagster_graphql_urls
+  # Queries (ADR 0019 D9) go to each stage's own coordinator over plain HTTP: Trino has no authentication of its own,
+  # and the person's token rides each request for Polaris.
+  person_query = local.api_query_enabled
+  query_endpoints = {
+    for name in keys(local.enabled_stages) : name => {
+      statement_url = "http://${module.trino[name].service_name}.${local.stage_namespaces[name]}.svc.cluster.local:${module.trino[name].http_port}/v1/statement"
+      catalog       = local.stage_catalog_contracts[name].catalog_name
+    }
+    if local.api_query_enabled
+  }
+  # For the Job that mints the key signing query ids and cursors.
+  bootstrap_job_image = yamldecode(file("${path.root}/../../../../release/component-catalog.yaml")).components.images.k8s_bootstrap
 
   # The storage inputs: each reads or writes with its own key, minted by the store module's Job.
   s3_endpoint_url        = local.object_store.contract.endpoint

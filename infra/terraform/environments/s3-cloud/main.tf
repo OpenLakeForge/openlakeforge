@@ -441,6 +441,8 @@ module "trino" {
   # Trino has no authentication of its own (ADR 0019 D9): the UI signs
   # in as a fixed user and the perimeter (or no access) gates its route.
   web_ui_fixed_user = "olf-web"
+  # Without sign-in no request carries a token, so the catalog's own credential serves it (ADR 0021, decision 8).
+  keyless = local.identity_enabled
 
   depends_on = [
     module.polaris,
