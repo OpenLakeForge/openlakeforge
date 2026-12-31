@@ -17,6 +17,7 @@ from olf.common.profile import (
     AcmeDns01Spec,
     ComputeEngine,
     DeploymentProfileError,
+    NodesSpec,
     Preset,
     Provider,
     QueryEngine,
@@ -2451,6 +2452,73 @@ def test_local_and_onprem_refuse_api_access_cidrs(fixture: str, tmp_path: Path) 
     document["spec"]["cluster"] = {"api_access_cidrs": ["203.0.113.0/24"]}
 
     with pytest.raises(DeploymentProfileError, match="not accepted on provider"):
+        validate_deployment_profile(document)
+    assert _schema_errors(document, tmp_path)
+
+
+def _nodes_document(provider: str, nodes: object) -> dict:
+    document = _load_fixture("valid_slim_local.yaml")
+    document["spec"]["provider"] = {"type": provider, "region": "fr-par"}
+    document["spec"]["cluster"] = {"nodes": nodes}
+    return document
+
+
+@pytest.mark.parametrize(
+    ("provider", "nodes"),
+    [
+        ("scaleway", {"type": "PRO2-S", "count": 3, "disk_gb": 150}),
+        ("ovhcloud", {"type": "b3-32", "count": 3}),
+        ("azure", {"type": "Standard_D4s_v5", "count": 2, "disk_gb": 20}),
+        ("aws", {"type": "m7i.xlarge", "count": 2, "disk_gb": 100}),
+        ("aws", {"min": 2, "max": 5}),
+    ],
+)
+def test_the_node_pool_keys_of_each_provider_are_parsed_and_in_the_schema(provider, nodes, tmp_path: Path) -> None:
+    document = _nodes_document(provider, nodes)
+
+    topology = resolve_topology(validate_deployment_profile(document))
+
+    assert topology.nodes == NodesSpec(**nodes)
+    assert not _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("provider", "nodes", "message"),
+    [
+        ("scaleway", {}, "non-empty object"),
+        ("scaleway", None, "non-empty object"),
+        ("scaleway", {"min": 1, "max": 2}, "max|min"),
+        ("azure", {"max": 2}, "max"),
+        ("ovhcloud", {"disk_gb": 100}, "the flavor fixes it"),
+        ("aws", {"min": 2}, "together"),
+        ("aws", {"count": 2, "min": 1, "max": 3}, "not both"),
+        ("aws", {"min": 3, "max": 2}, "may not exceed"),
+        ("aws", {"count": 0}, "at least 1"),
+        ("aws", {"count": True}, "at least 1"),
+        ("aws", {"count": "3"}, "at least 1"),
+        ("azure", {"disk_gb": 19}, "at least 20"),
+        ("aws", {"size": "large"}, "size"),
+        ("scaleway", {"type": "PRO2-HUGE"}, "release.node-sizes.yaml"),
+        ("aws", {"type": "PRO2-S"}, "release.node-sizes.yaml"),
+        ("aws", {"type": ["m7i.large"]}, "release.node-sizes.yaml"),
+    ],
+)
+def test_a_bad_node_pool_is_refused(provider, nodes, message: str, tmp_path: Path) -> None:
+    document = _nodes_document(provider, nodes)
+
+    with pytest.raises(DeploymentProfileError, match=message):
+        validate_deployment_profile(document)
+    # The schema cannot know the type names: those live in release/node-sizes.yaml.
+    if not (nodes and "type" in nodes) and not (nodes and nodes.get("min", 0) > nodes.get("max", 99)):
+        assert _schema_errors(document, tmp_path)
+
+
+@pytest.mark.parametrize("fixture", ["valid_slim_local.yaml", "valid_slim_onprem.yaml"])
+def test_local_and_onprem_refuse_a_node_pool(fixture: str, tmp_path: Path) -> None:
+    document = _load_fixture(fixture)
+    document["spec"]["cluster"] = {**document["spec"].get("cluster", {}), "nodes": {"count": 1}}
+
+    with pytest.raises(DeploymentProfileError, match=r"spec\.cluster\.nodes is not accepted"):
         validate_deployment_profile(document)
     assert _schema_errors(document, tmp_path)
 

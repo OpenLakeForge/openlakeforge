@@ -22,7 +22,8 @@
 # directory, so the node's root disk must hold about 3 times the Parquet being
 # loaded at once on that node (measured on Scaleway: about 130 GB of node disk
 # for 4 entities of 10 GB files, and still growing), and no Job requests that
-# disk yet. Scaleway sets it with SCW_ROOT_VOLUME_GB.
+# disk yet. spec.cluster.nodes.disk_gb sets it (aws, azure, scaleway); on
+# ovhcloud the flavor fixes it.
 #
 # max_concurrent_runs: Dagster's run queue limit, used when a stage deploys no Trino (the query size sets it
 #   otherwise). Not measured: the query sizes' values.

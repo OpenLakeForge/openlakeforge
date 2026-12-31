@@ -74,3 +74,16 @@ run "the_workers_follow_the_control_plane_version" {
     error_message = "the node group must carry the cluster's version, or an upgrade leaves the workers behind"
   }
 }
+
+run "the_node_disk_follows_the_variable" {
+  command = plan
+
+  variables {
+    node_disk_size_gb = 150
+  }
+
+  assert {
+    condition     = aws_eks_node_group.system.disk_size == 150
+    error_message = "the node group must use the node_disk_size_gb variable"
+  }
+}

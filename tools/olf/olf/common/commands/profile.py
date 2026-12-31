@@ -9,7 +9,7 @@ from pathlib import Path
 import typer
 
 from olf.common.developer_overrides import format_overrides, set_overrides
-from olf.common.node_sizes import load_node_pool
+from olf.common.node_sizes import resolve_nodes
 from olf.common.profile import (
     ComputeEngine,
     DeploymentProfile,
@@ -85,13 +85,21 @@ def resolve(
         raise typer.Exit(code=1) from exc
 
     topology = resolve_topology(profile)
+    nodes = {}
+    if topology.provider not in (Provider.LOCAL, Provider.ONPREM):
+        from olf.common.distribution import runtime_layout
+
+        nodes = resolve_nodes(runtime_layout().distribution_root, topology)
     overrides = set_overrides(os.environ, topology.provider.value)
     if json_output:
         report = {
             "project": vars(resolved_project),
             "overrides": [{"name": n, "value": v, "replaces": r} for n, v, r in overrides],
         }
-        typer.echo(json.dumps(json.loads(topology.render_json()) | report, sort_keys=True))
+        document = json.loads(topology.render_json()) | report
+        if nodes:
+            document["cluster"]["nodes"] = {key: vars(setting) for key, setting in nodes.items()}
+        typer.echo(json.dumps(document, sort_keys=True))
         return
 
     # An onprem cluster is the operator's own, so only the platform and artifacts phases are olf's to run.
@@ -113,11 +121,12 @@ def resolve(
     typer.echo(f"sizes: storage={topology.storage_size.value} jobs={topology.jobs_size.value}")
     if topology.provider not in (Provider.LOCAL, Provider.ONPREM):
         typer.echo(f"kubernetes: {topology.kubernetes_version}")
-    if topology.provider in (Provider.SCALEWAY, Provider.OVHCLOUD):
-        from olf.common.distribution import runtime_layout
-
-        pool = load_node_pool(runtime_layout().distribution_root, topology.provider.value, topology.query_size)
-        typer.echo(f"nodes: {pool.node_count} x {pool.node_type} (follows query={topology.query_size.value})")
+    if nodes:
+        settings = (
+            f"{key}={'unset' if setting.value is None else setting.value} ({setting.source})"
+            for key, setting in nodes.items()
+        )
+        typer.echo(f"nodes: {' '.join(settings)}")
     if topology.access is not None:
         typer.echo(f"portal: {'on' if topology.access.portal_enabled else 'off'}")
     observability = topology.observability

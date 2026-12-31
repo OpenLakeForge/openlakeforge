@@ -19,6 +19,7 @@ from olf.common.deployment.context import (
 )
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.node_sizes import resolve_nodes
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import (
     CloudBackend,
@@ -26,6 +27,7 @@ from olf.infra.deployment.cloud.backend import (
     api_access_variables,
     output_raw_or_empty,
     pinned_kubernetes_version,
+    refuse_node_variables,
     require_api_access,
 )
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
@@ -35,6 +37,10 @@ from olf.infra.tooling.azure import ACR_USERNAME, AzureSdk
 
 _DEFAULT_CLUSTER_NAME = "aks-openlakeforge-poc"
 _GROUP_ADDR = "azurerm_resource_group.this[0]"
+# Read until `spec.cluster.nodes` replaced them.
+_NODE_VARIABLES = {"AZURE_NODE_COUNT": "count", "AZURE_NODE_VM_SIZE": "type"}
+# Terraform requires `node_vm_size`, and a destroy does not use it: it must work on a profile that names no type.
+_UNUSED_VM_SIZE = "Standard_D4s_v5"
 
 
 class AzureBackend(CloudBackend):
@@ -61,19 +67,14 @@ class AzureBackend(CloudBackend):
                 "Azure needs a resource group: set spec.provider.account.resource_group in the profile."
             )
         require_api_access(config)
-        vm_size = _env(environ, "AZURE_NODE_VM_SIZE", "")
-        if not vm_size:
-            raise DeploymentPreconditionError(
-                "Azure needs a node VM size: set AZURE_NODE_VM_SIZE to one your subscription and region offer, "
-                "for example Standard_D4s_v5."
-            )
+        nodes = resolve_nodes(config.context.paths.distribution_root, topology)
         variables = {
             "location": topology.region or "",
             "cluster_name": _env(environ, "AZURE_CLUSTER_NAME", _DEFAULT_CLUSTER_NAME),
-            "node_count": _env(environ, "AZURE_NODE_COUNT", "3"),
+            "node_count": str(nodes["count"].value),
             "acr_name_prefix": _env(environ, "AZURE_ACR_NAME_PREFIX", "openlakeforgepoc"),
             "kubeconfig_path": str(config.paths.kubeconfig_path),
-            "node_vm_size": vm_size,
+            "node_vm_size": str(nodes["type"].value or _UNUSED_VM_SIZE),
             "resource_group_name": topology.resource_group,
             "create_resource_group": "true" if topology.create_resource_group else "false",
             **pinned_kubernetes_version(config),
@@ -81,6 +82,8 @@ class AzureBackend(CloudBackend):
         }
         if tags := topology.tags:
             variables["tags"] = json.dumps(dict(tags))
+        if disk_gb := nodes["disk_gb"].value:
+            variables["node_os_disk_size_gb"] = str(disk_gb)
         return variables
 
     def check_foundation_state(
@@ -106,7 +109,14 @@ class AzureBackend(CloudBackend):
         )
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
-        return self._foundation_variables(config, environ)
+        refuse_node_variables(environ, _NODE_VARIABLES)
+        variables = self._foundation_variables(config, environ)
+        if not (config.context.topology.nodes and config.context.topology.nodes.type):
+            raise DeploymentPreconditionError(
+                "Azure needs a node VM size: set spec.cluster.nodes.type in the profile to one your subscription "
+                "and region offer, for example Standard_D4s_v5."
+            )
+        return variables
 
     def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         return self._foundation_variables(config, environ)

@@ -298,6 +298,25 @@ _TAG_TEMPLATE = re.compile(r"[$%]\{")
 _UNSIZED_QUERY_PROVIDERS = (Provider.AWS, Provider.AZURE)
 # The providers whose root passes `job_sizing` on; anywhere else a larger jobs size would be a silent no-op.
 _JOB_SIZED_PROVIDERS: tuple[Provider, ...] = (*_LOCAL_LIKE, Provider.SCALEWAY, Provider.OVHCLOUD)
+# The `spec.cluster.nodes` keys each cloud provider's node pool takes; OVHcloud's disk is fixed per flavor.
+NODE_KEYS = {
+    Provider.AWS: ("type", "count", "min", "max", "disk_gb"),
+    Provider.AZURE: ("type", "count", "disk_gb"),
+    Provider.SCALEWAY: ("type", "count", "disk_gb"),
+    Provider.OVHCLOUD: ("type", "count"),
+}
+MIN_NODE_DISK_GB = 20  # Scaleway Kapsule's minimum root disk, and EKS's default
+
+
+@dataclass(frozen=True)
+class NodesSpec:
+    """`spec.cluster.nodes`: the node pool keys the profile sets; an absent key keeps the provider's default."""
+
+    type: str | None = None
+    count: int | None = None
+    min: int | None = None
+    max: int | None = None
+    disk_gb: int | None = None
 
 
 @dataclass(frozen=True)
@@ -567,6 +586,8 @@ class DeploymentProfile:
     kubernetes_version: str = KUBERNETES_LATEST
     # `spec.cluster.api_access_cidrs` (cloud providers): who may reach the Kubernetes API; empty passes nothing.
     api_access_cidrs: tuple[str, ...] = ()
+    # `spec.cluster.nodes` (cloud providers); None: no key set.
+    nodes: NodesSpec | None = None
 
     def stage(self, name: StageName) -> StageSpec | None:
         return next((stage for stage in self.stages if stage.name == name), None)
@@ -637,6 +658,8 @@ class DeploymentTopology:
     platform_version: str | None = None
     kubernetes_version: str = KUBERNETES_LATEST
     api_access_cidrs: tuple[str, ...] = ()
+    # `spec.cluster.nodes` (cloud providers); None: no key set.
+    nodes: NodesSpec | None = None
 
     @property
     def remote_state(self) -> bool:
@@ -1005,6 +1028,49 @@ def _api_access_cidrs(spec: Mapping[str, Any], provider: Provider, *, source: st
     return tuple(networks)
 
 
+def _nodes(
+    spec: Mapping[str, Any], provider: Provider, *, source: str, distribution_root: Path | None
+) -> NodesSpec | None:
+    """`spec.cluster.nodes`: the node pool keys of a cloud provider; `type` must be in `release/node-sizes.yaml`."""
+    cluster = spec.get("cluster")
+    if not isinstance(cluster, Mapping) or "nodes" not in cluster:
+        return None
+    where = f"{source}: spec.cluster.nodes"
+    if provider in _LOCAL_LIKE:
+        raise DeploymentProfileError(
+            f"{where} is not accepted on provider {provider.value!r}: the cluster is not olf's"
+        )
+    value = cluster["nodes"]
+    if not isinstance(value, Mapping) or not value:
+        raise DeploymentProfileError(f"{where} must be a non-empty object")
+    if provider is Provider.OVHCLOUD and "disk_gb" in value:
+        raise DeploymentProfileError(f"{where}.disk_gb is not accepted on provider 'ovhcloud': the flavor fixes it")
+    _forbid_unexpected(value, set(NODE_KEYS[provider]), where=where)
+    for key, minimum in (("count", 1), ("min", 1), ("max", 1), ("disk_gb", MIN_NODE_DISK_GB)):
+        if key in value and (type(value[key]) is not int or value[key] < minimum):
+            raise DeploymentProfileError(f"{where}.{key} must be an integer of at least {minimum}")
+    if ("min" in value) != ("max" in value):
+        raise DeploymentProfileError(f"{where}: set 'min' and 'max' together")
+    if "min" in value:
+        if "count" in value:
+            raise DeploymentProfileError(f"{where}: set 'count', or 'min' and 'max', not both")
+        if value["min"] > value["max"]:
+            raise DeploymentProfileError(f"{where}.min may not exceed max")
+    if "type" in value:
+        catalogue = (distribution_root or config.distribution_root()) / "release/node-sizes.yaml"
+        try:
+            types = yaml.safe_load(catalogue.read_text("utf-8"))["types"][provider.value]
+        except (OSError, yaml.YAMLError, KeyError, TypeError) as exc:
+            raise DeploymentProfileError(
+                f"{where}.type: cannot read the {provider.value} types in {catalogue}"
+            ) from exc
+        if not isinstance(value["type"], str) or value["type"] not in types:
+            raise DeploymentProfileError(
+                f"{where}.type {value['type']!r} is not a {provider.value} type listed in {catalogue}"
+            )
+    return NodesSpec(**value)
+
+
 def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: str) -> None:
     for capability, default in vars(_DEFAULT_ADAPTERS[provider]).items():
         if capability not in spec:
@@ -1019,7 +1085,7 @@ def _validate_adapters(spec: Mapping[str, Any], provider: Provider, *, source: s
         if external:
             allowed |= {"endpoint", "region", "storage_class"}
         if capability == "cluster":
-            allowed |= {"kubernetes_version", "api_access_cidrs"}
+            allowed |= {"kubernetes_version", "api_access_cidrs", "nodes"}
         kubernetes_state = capability == "state" and provider == Provider.ONPREM
         if kubernetes_state:
             allowed |= {"namespace", *_STATE_STORE_FIELDS}
@@ -1867,6 +1933,7 @@ def validate_deployment_profile(
         platform_version=_validate_platform(spec["platform"], source=source) if "platform" in spec else None,
         kubernetes_version=_kubernetes_version(spec, provider.type, source=source),
         api_access_cidrs=_api_access_cidrs(spec, provider.type, source=source),
+        nodes=_nodes(spec, provider.type, source=source, distribution_root=distribution_root),
     )
 
 
@@ -1958,6 +2025,7 @@ def resolve_topology(profile: DeploymentProfile) -> DeploymentTopology:
         platform_version=profile.platform_version,
         kubernetes_version=profile.kubernetes_version,
         api_access_cidrs=profile.api_access_cidrs,
+        nodes=profile.nodes,
     )
     if topology.maintenance_engine is MaintenanceEngine.TRINO and not topology.trino_required:
         raise DeploymentProfileError(

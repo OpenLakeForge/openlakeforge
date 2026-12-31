@@ -92,15 +92,6 @@ def test_default_cluster_name_matches_the_e2e_default(tmp_path: Path) -> None:
     assert deployed_cluster_name == default_kube_context("aws")
 
 
-def test_foundation_variables_pass_through_a_bracketed_instance_type_list(tmp_path: Path) -> None:
-    config = _config(tmp_path)
-    backend = AwsBackend()
-
-    apply_vars = backend.foundation_apply_variables(config, {"AWS_NODE_INSTANCE_TYPES": '["m7i.large","m7i.xlarge"]'})
-
-    assert apply_vars["node_instance_types"] == '["m7i.large","m7i.xlarge"]'
-
-
 def test_foundation_variables_use_the_profile_region(tmp_path: Path) -> None:
     topology = resolve_topology(
         DeploymentProfile(

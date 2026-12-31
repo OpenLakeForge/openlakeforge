@@ -104,8 +104,8 @@ uv run --project tools/olf --locked olf infra destroy --provider azure --phase f
 AKS-to-ACR `AcrPull` role assignment, and AKS OIDC / Workload Identity
 readiness. The wrapper then runs `az aks get-credentials`.
 
-The resource group, region and API allow-list come from the profile, and the
-node VM size from `AZURE_NODE_VM_SIZE`; see the
+The resource group, region, API allow-list and node pool come from the profile;
+see the
 [Azure guide](../../docs/guides/cloud/deploy-to-azure.md#3-configure-the-resource-group-and-nodes).
 `olf` passes them to Terraform as variables and does not read a tfvars file.
 With `create_resource_group: false`, Terraform reads the resource group as

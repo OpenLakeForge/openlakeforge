@@ -95,7 +95,7 @@ spec:
 | `compute` | object | no | `engine: trino` | What builds the Gold dbt models, chosen apart from `query`. |
 | `maintenance` | object | no | `engine: bergman`; `trino` on `aws` and `azure` | [What maintains](#specmaintenanceengine) the Silver and Gold tables. |
 | `storage` | object | no | provider adapter; `size: small` | Object storage adapter and self-hosted size. `size` is rejected on `aws`, `scaleway` and `ovhcloud`. `onprem` can name [your own S3 store](#your-own-s3-store-onprem) and a `storage_class` for its volumes. |
-| `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#specclusterkubernetes_version) and the [API access list](#specclusterapi_access_cidrs). |
+| `cluster` | object | no | provider default | Cluster adapter selector, and on a cloud provider the [Kubernetes version](#specclusterkubernetes_version), the [API access list](#specclusterapi_access_cidrs) and the [node pool](#specclusternodes). |
 | `catalog` | object | no | provider default | Catalog adapter selector. |
 | `metadata_database` | object | no | provider default | Metadata database adapter selector. |
 | `state` | object | no | `backend: local` | Terraform state backend selector. |
@@ -107,19 +107,16 @@ The profile describes what makes the platform what it is: the cluster (node
 pool, API access), the cloud account, resource tags and image sources. The
 environment keeps only credentials, operator-machine paths such as the
 kubeconfig, retries and timeouts, and CI flags
-([ADR 0011 D13](../adr/0011-deployment-profile-and-stages.md)). Not every field
-exists yet: on `aws` and `azure` the node pool is read from environment variables. On
-`scaleway` and `ovhcloud` the node pool follows `query.size` (see
-[Sizes and the node pool](#sizes-and-the-node-pool)), except the `scaleway` root
-volume, which is `SCW_ROOT_VOLUME_GB`. The project-code image repository falls
-back to `PROJECT_CODE_IMAGE_REPOSITORY` when `spec.project.image.repository` is
-unset. [#1929](https://github.com/OpenLakeForge/openlakeforge/issues/1929) tracks the
+([ADR 0011 D13](../adr/0011-deployment-profile-and-stages.md)). The node pool is
+[`spec.cluster.nodes`](#specclusternodes). Not every field exists yet: the
+project-code image repository falls back to `PROJECT_CODE_IMAGE_REPOSITORY`
+when `spec.project.image.repository` is unset.
+[#1929](https://github.com/OpenLakeForge/openlakeforge/issues/1929) tracks the
 issues that move them in.
 
 - Quantities: workload sizing (`query`, `jobs`, `storage`) is `small`, `medium`
   or `large` and nothing else. Only `spec.cluster.nodes` may carry a node type,
-  a count and a disk size, because they are cloud products you buy
-  ([#1932](https://github.com/OpenLakeForge/openlakeforge/issues/1932)).
+  a count and a disk size, because they are cloud products you buy.
 - No generic override: there is no `helm_values` or `tfvars` field. A need that
   recurs gets a typed field.
 - Developer-only variables (`PLATFORM_API_IMAGE`, `BUILD_*_IMAGE`,
@@ -388,6 +385,59 @@ Include the address olf deploys from. Once the list is applied, a runner
 outside it loses access to the cluster and the deploy cannot finish. olf does
 not detect this.
 
+
+### `spec.cluster.nodes`
+
+```yaml
+spec:
+  cluster:
+    nodes:
+      type: PRO2-S   # the provider's instance name
+      count: 3
+      disk_gb: 150
+```
+
+The node pool of the cluster `olf` creates. Every key is optional, an absent
+key keeps the provider's default below, and an empty `nodes` is refused.
+`local` and `onprem` refuse the field: the cluster is not olf's.
+
+| Key | `scaleway` | `ovhcloud` | `azure` | `aws` |
+| --- | --- | --- | --- | --- |
+| `type` | [follows `query.size`](#sizes-and-the-node-pool) | follows `query.size` | none: a deploy needs it | `m7i.large` |
+| `count` | follows `query.size` | follows `query.size` | 3 | 3, in a group of 1 to 4 |
+| `min`, `max` | refused | refused | refused | 1 and 4 |
+| `disk_gb` | Kapsule's default, 20 | refused: the flavor fixes the disk | 128 | the EKS default, 20 |
+
+- `type` is one of the names under `types` in `release/node-sizes.yaml`;
+  validation refuses another. A listed type is not a promise that your account
+  has quota for it, or that your region and the managed Kubernetes service
+  offer it.
+- `count`, `min` and `max` are integers of at least 1. `disk_gb` is an integer
+  of at least 20.
+- On `aws`, set either `count` (the group's desired, minimum and maximum size)
+  or `min` and `max` together (the group starts at `min`). The foundation
+  installs no autoscaler, so `max` only leaves room to scale by hand.
+- Changing `type` or `disk_gb` on a running cluster replaces the pool and
+  restarts every pod. On `azure`, the provider cycles it through a temporary
+  pool without cordoning or draining the old nodes.
+- A foundation destroy needs no `type`, on `azure` either.
+
+These environment variables are no longer read: a foundation deploy or plan
+refuses while one is set, and a destroy ignores them.
+
+| Variable | Field |
+| --- | --- |
+| `AWS_NODE_INSTANCE_TYPES` | `spec.cluster.nodes.type` (one type, not a list) |
+| `AWS_NODE_DESIRED_SIZE` | `spec.cluster.nodes.count` |
+| `AWS_NODE_MIN_SIZE`, `AWS_NODE_MAX_SIZE` | `spec.cluster.nodes.min`, `.max` |
+| `AZURE_NODE_VM_SIZE` | `spec.cluster.nodes.type` |
+| `AZURE_NODE_COUNT` | `spec.cluster.nodes.count` |
+| `SCW_ROOT_VOLUME_GB` | `spec.cluster.nodes.disk_gb` |
+
+`olf profile resolve` prints each key with its source: `profile`, `default` or
+`follows query=<size>`, such as
+`nodes: type=DEV1-XL (follows query=small) count=3 (profile) disk_gb=unset (default)`.
+With `--json`, the same is under `cluster.nodes`.
 
 ### `spec.preset`
 
@@ -679,10 +729,11 @@ A capacity preflight is #327.
 #### Sizes and the node pool
 
 Only Trino scales with size, so on `scaleway` and `ovhcloud` the node pool
-follows the largest enabled stage's `query.size`. There is no cluster size of its own and no environment variable for
-it; `olf profile resolve` prints the result, such as
-`nodes: 2 x DEV1-XL (follows query=small)`. The rows live in
-`release/node-sizes.yaml` and are provisional until `olf bench` and billed
+follows the largest enabled stage's `query.size`, unless
+[`spec.cluster.nodes`](#specclusternodes) names a type or a count. There is no
+cluster size of its own; `olf profile resolve` prints the result, such as
+`nodes: type=DEV1-XL (follows query=small) count=2 (follows query=small) disk_gb=unset (default)`.
+The rows live in `release/node-sizes.yaml` and are provisional until `olf bench` and billed
 sessions measure them
 ([#338](https://github.com/OpenLakeForge/openlakeforge/issues/338)). Run
 live so far: `small` on Scaleway, `small` and `medium` on OVHcloud.
@@ -776,7 +827,7 @@ node's root disk must hold about 3 times the Parquet being loaded at once on
 that node. Measured on Scaleway with `large`: four entities of 10 GB files
 used about 130 GB of node disk and were still growing when the Job was
 evicted; 1 GB files loaded 2.1 TB in total on a 150 GB root disk. On Scaleway
-set the disk with `SCW_ROOT_VOLUME_GB`
+set the disk with [`spec.cluster.nodes.disk_gb`](#specclusternodes)
 ([guide](../guides/cloud/deploy-to-scaleway.md#3-optional-configuration)).
 
 The token lifetime is how long a token from Polaris lives, set to the Floe Job
