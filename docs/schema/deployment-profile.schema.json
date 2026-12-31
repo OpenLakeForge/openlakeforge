@@ -212,7 +212,7 @@
               "minItems": 1,
               "description": "IPv4 CIDR blocks allowed to reach the cluster's Kubernetes API. Providers `aws`, `azure`, `scaleway` and `ovhcloud` only; `0.0.0.0/0` is refused.",
               "items": {"type": "string", "pattern": "^\\d{1,3}(\\.\\d{1,3}){3}/\\d{1,2}$", "not": {"const": "0.0.0.0/0"}}
-            }, "nodes": { "type": "object", "additionalProperties": false, "minProperties": 1, "description": "Providers `aws`, `azure`, `scaleway` and `ovhcloud` only: the node pool. An absent key keeps the provider's default.", "properties": { "type": {"type": "string", "minLength": 1, "description": "The provider's instance name, listed in `release/node-sizes.yaml`."}, "count": {"type": "integer", "minimum": 1}, "min": {"type": "integer", "minimum": 1, "description": "Provider `aws` only, with `max`."}, "max": {"type": "integer", "minimum": 1, "description": "Provider `aws` only, with `min`."}, "disk_gb": {"type": "integer", "minimum": 20, "description": "Root disk of each node. Not on `ovhcloud`, whose flavor fixes it."} }, "dependentRequired": {"min": ["max"], "max": ["min"]}, "dependentSchemas": {"count": {"properties": {"min": false, "max": false}}} }
+            }
           }
         },
         "catalog": {
