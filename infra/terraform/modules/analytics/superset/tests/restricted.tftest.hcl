@@ -27,7 +27,6 @@ variables {
     client_id             = "superset"
     secret_ref            = { name = "oidc-client-superset", key = "client-secret" }
     secret_namespace      = "olf-system"
-    ca_configmap_name     = null
     database_redirect_uri = "https://superset-dev.data.example.com/api/v1/database/oauth2/"
     people_catalog        = "lakehouse_dev"
   }

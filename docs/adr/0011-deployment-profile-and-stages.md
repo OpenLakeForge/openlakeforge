@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Status | Binding; `aws` and `azure` are preview in v1beta1 |
-| Built | local ✔ · AWS ✔ · Azure ✔ (the resolver is provider-neutral; the clouds render one shared Trino, see Consequences) |
+| Built | local ✔ · AWS ✔ · Azure ✔ (the resolver is provider-neutral; AWS and Azure render one shared Trino, see Consequences) |
 
 ## Context
 
@@ -172,8 +172,9 @@ build: `spec.cluster.nodes` (#1932), `spec.images` (#1934) and
 
 - `olf profile validate` and `resolve` show the effective topology before any
   mutation; lifecycle commands consume it, not flags.
-- The local root gives each stage its own Trino at its own size (ADR 0019 D8);
-  Scaleway and OVHcloud render one shared Trino, at the largest enabled stage's
+- The local and s3-cloud (Scaleway, OVHcloud) roots give each stage its own
+  Trino at its own size (ADR 0019 D8); AWS and Azure render one shared Trino.
+  The node pool of Scaleway and OVHcloud follows the largest enabled stage's
   size.
 - Every `query.size` is one coordinator; workers wait for coordinator network
   flows and fault-tolerant execution (#324). `medium` and `large` are
@@ -254,3 +255,5 @@ build: `spec.cluster.nodes` (#1932), `spec.images` (#1934) and
 - 2026-12-27 (#173): D1: `spec.maintenance.engine` added.
 - 2026-12-27 (#2177): D1: maintenance settings per layer.
 - 2026-12-29: D1: those settings moved to `maintenance.yml` (ADR 0005).
+- 2026-12-30 (#2214): Consequences: Scaleway and OVHcloud run one Trino per
+  stage.

@@ -209,16 +209,17 @@ def ensure_ingestion_bot_token(
 
 
 def bootstrap_auth(
-    route: Route, namespace: str, *, email: str, sso: bool, environ: Mapping[str, str] | None = None
+    route: Route, namespace: str, *, email: str, environ: Mapping[str, str] | None = None
 ) -> OpenMetadataClient:
-    """Admin login, the automation bot (SSO only) and the ingestion bot token; returns the admin client."""
+    """Admin login, the automation bot and the ingestion bot token; returns the admin client."""
     password = ensure_admin_password(namespace, environ)
     wait_healthy(route)
     stored = automation_token(namespace, environ=environ)
     client = admin_client(route, email, password, stored)
     reconcile_admin_password(client, route, email, password)
-    # Created while basic login still works; with SSO off basic login keeps working, so no bot.
-    if sso and client.token != stored:
+    # With sign-in off too: a deploy then writes as its own identity, not as the `admin` people sign in with. With
+    # sign-in on it must be created while basic login still works.
+    if client.token != stored:
         ensure_automation_bot(client, route, namespace, environ)
     ensure_ingestion_bot_token(client, route, namespace, environ)
     return client

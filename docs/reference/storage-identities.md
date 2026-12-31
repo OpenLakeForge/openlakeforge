@@ -49,8 +49,7 @@ where Polaris keeps the key and signs each S3 request. That waits for Polaris's
 `/sign` endpoint, which answers 501 in 1.9, and for Trino remote signing that
 works with `session=USER`; Trino's open implementation requires `session=NONE`
 ([#1630](https://github.com/OpenLakeForge/openlakeforge/issues/1630)). Until
-then, on a shared coordinator a stage with a named Secret reads only with its
-own key, and a stage with none reads with the storage contract's key.
+then each stage's Trino reads with its own stage's key.
 
 To move between modes a stack is redeployed: the bootstrap refuses an adopted
 catalog in the other mode. No command drops a catalog, a removed stage's

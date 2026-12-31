@@ -576,16 +576,28 @@ def _image_source_fingerprint(repo_root: Path, image: str, build_inputs: Mapping
     return "sha256:" + hashlib.sha256("\n".join(sorted(lines)).encode()).hexdigest()
 
 
+def pending_image_source(repo_root: Path, image: str) -> bool:
+    """Whether the catalog under `repo_root` says `images/<image>` has changes that no published image holds."""
+    catalog = repo_root / DEFAULT_CATALOG_PATH
+    if not catalog.is_file():
+        return False
+    components = load_catalog(catalog).get("components") or {}
+    return image in (components.get("image_sources_pending") or {})
+
+
 def _check_image_source_pins(repo_root: Path, catalog: dict[str, Any]) -> CheckResult:
     """Every image built from a tracked directory records the fingerprint of
-    the source its pinned digest was built from, and that fingerprint matches
-    the checkout: editing `images/superset` without republishing the image and
-    repinning its digest fails the gate instead of shipping an ImportError.
+    the source its pinned digest was built from. A checkout that differs from
+    it must say so under `image_sources_pending`, so that editing
+    `images/superset` is a stated choice: a source deploy then refuses the pin,
+    and the release publishes and pins the new image.
     """
     components = catalog.get("components") or {}
     images = components.get("images") or {}
     sources = components.get("image_sources")
     sources = sources if isinstance(sources, dict) else {}
+    pendings = components.get("image_sources_pending")
+    pendings = pendings if isinstance(pendings, dict) else {}
 
     problems: list[str] = []
     for image, input_keys in sorted(_IMAGE_SOURCE_PINS.items()):
@@ -600,15 +612,28 @@ def _check_image_source_pins(repo_root: Path, catalog: dict[str, Any]) -> CheckR
             problems.append(f"{image}: images/{image} does not exist")
         else:
             expected = _image_source_fingerprint(repo_root, image, {key: images[key] for key in input_keys})
-            if recorded != expected:
+            pending = pendings.get(image)
+            if image not in pendings:
+                if recorded != expected:
+                    problems.append(
+                        f"{image}: images/{image} changed since the pinned digest was built "
+                        f"(recorded {recorded}, now {expected}); until a release publishes it, add the line "
+                        f"'{image}: {expected}' under components.image_sources_pending in {DEFAULT_CATALOG_PATH}"
+                    )
+            elif pending == recorded:
                 problems.append(
-                    f"{image}: images/{image} changed since the pinned digest was built "
-                    f"(recorded {recorded}, now {expected}); republish the image, repin its digest, "
-                    f"and record {expected}"
+                    f"{image}: components.image_sources_pending.{image} equals the recorded fingerprint, "
+                    "so nothing is pending; remove it"
                 )
-    unregistered = sorted(set(sources) - set(_IMAGE_SOURCE_PINS))
-    if unregistered:
-        problems.append(f"image_sources entries with no fingerprint scheme: {', '.join(unregistered)}")
+            elif pending != expected:
+                fix = "remove it" if recorded == expected else f"set it to {expected}"
+                problems.append(
+                    f"{image}: components.image_sources_pending.{image} does not match images/{image}; {fix}"
+                )
+    for field, entries in (("image_sources", sources), ("image_sources_pending", pendings)):
+        unregistered = sorted(set(entries) - set(_IMAGE_SOURCE_PINS))
+        if unregistered:
+            problems.append(f"{field} entries with no fingerprint scheme: {', '.join(unregistered)}")
     if problems:
         return CheckResult("image source fingerprints match the checkout", False, "; ".join(problems))
     checked = f"{len(_IMAGE_SOURCE_PINS)} image(s) checked"

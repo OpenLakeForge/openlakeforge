@@ -54,8 +54,8 @@ redis:
       enabled: false
     resources:
       requests:
-        cpu: 100m
-        memory: 128Mi
+        cpu: 25m
+        memory: 64Mi
       limits:
         memory: 256Mi
 
@@ -91,15 +91,15 @@ supersetNode:
         limits:
           memory: "256Mi"
         requests:
-          cpu: "250m"
+          cpu: "100m"
           memory: "128Mi"
   replicas:
     enabled: true
     replicaCount: 1
   resources:
     requests:
-      cpu: 250m
-      memory: 512Mi
+      cpu: 100m
+      memory: 384Mi
     limits:
       memory: 1Gi
 
@@ -134,7 +134,7 @@ supersetWorker:
         limits:
           memory: "256Mi"
         requests:
-          cpu: "250m"
+          cpu: "150m"
           memory: "128Mi"
   replicas:
     enabled: true
@@ -145,8 +145,8 @@ supersetWorker:
     - ". /app/pythonpath/superset_bootstrap.sh; celery --app=superset.tasks.celery_app:app worker --pool=solo --concurrency=1"
   resources:
     requests:
-      cpu: 250m
-      memory: 512Mi
+      cpu: 150m
+      memory: 640Mi
     limits:
       memory: 1Gi
 

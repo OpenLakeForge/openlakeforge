@@ -21,7 +21,12 @@ from olf.common.tooling.process import CommandResult
 from olf.infra import k8s
 from olf.infra.commands._shared import deployment_context_for_profile
 from olf.infra.commands.openmetadata import bootstrap_from_contract
-from olf.infra.openmetadata._replication import replicate_ingestion_bot, replication_namespaces, revoke_trino_crawl
+from olf.infra.openmetadata._replication import (
+    replicate_ingestion_bot,
+    replication_namespaces,
+    revoke_trino_crawl,
+    stages_without_shared_crawl,
+)
 
 _CONTRACT = json.loads((Path(__file__).parents[1] / "fixtures" / "conformance-provider-contracts.json").read_text())
 _SECRET = "openmetadata-ingestion-bot"
@@ -220,6 +225,21 @@ def test_a_stage_that_drops_governance_loses_its_crawl_beside_the_shared_trino(c
     revoke_trino_crawl("olf-system", ["olf-prod"], ["uat", "prod"], environ=_ENVIRON)
 
     assert cluster.crawls == dev
+
+
+def test_only_a_governed_stage_on_a_shared_trino_keeps_its_crawl_in_the_shared_namespace() -> None:
+    contracts = _contracts(prod=False)
+    on_one_shared_trino = replace(
+        contracts,
+        stages={
+            name: replace(stage, query={**stage.query, "endpoint": "http://trino.olf-system:8080"})
+            for name, stage in contracts.stages.items()
+        },
+    )
+
+    # Each stage with its own Trino: what an earlier shared one left behind goes, governed or not.
+    assert set(stages_without_shared_crawl(contracts, "olf-system")) == {"dev", "uat", "prod"}
+    assert set(stages_without_shared_crawl(on_one_shared_trino, "olf-system")) == {"uat", "prod"}
 
 
 def test_with_no_governed_stage_the_crawl_and_every_stage_credential_are_revoked(cluster: _Cluster) -> None:

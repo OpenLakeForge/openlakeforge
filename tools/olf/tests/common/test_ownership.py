@@ -1,4 +1,5 @@
-from openlakeforge_services.ownership import marker_of, marker_value, patch_operations
+import pytest
+from openlakeforge_services.ownership import marker_of, marker_value, patch_operations, tag_operations
 
 
 def test_equal_entities_need_no_patch() -> None:
@@ -30,3 +31,16 @@ def test_marker_round_trips_and_ignores_other_extensions() -> None:
     assert marker_of({"extension": {"olfManaged": "someone"}}) is None
     assert marker_of({}) is None
     assert marker_value("") == "git:unknown"
+
+
+@pytest.mark.parametrize("label", [{}, {"appliedBy": ""}, {"appliedBy": "ana"}])
+def test_a_tag_not_recorded_as_the_deploys_stays(label: dict) -> None:
+    assert tag_operations({"tags": [{"tagFQN": "Tier.Tier1", **label}]}, [], "olf-automation") == []
+
+
+def test_only_a_manual_tag_the_deploy_added_is_removed() -> None:
+    ours = {"tagFQN": "Tier.Tier1", "appliedBy": "olf-automation"}
+
+    assert tag_operations({"tags": [ours]}, [], "olf-automation") == [{"op": "remove", "path": "/tags/0"}]
+    assert tag_operations({"tags": [{**ours, "labelType": "Derived"}]}, [], "olf-automation") == []
+    assert tag_operations({"tags": [{**ours, "appliedBy": ""}]}, [], "") == []

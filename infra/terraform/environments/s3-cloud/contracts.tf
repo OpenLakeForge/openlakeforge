@@ -134,19 +134,23 @@ locals {
     endpoint       = local.governance_enabled ? "http://${module.openmetadata[0].contract.service_name}.${module.openmetadata[0].contract.service_namespace}:${module.openmetadata[0].contract.http_port}" : null
   })
 
+  # Each stage runs its own coordinator in its own namespace (ADR 0019 D8). Namespace-qualified: stage-scoped
+  # Dagster and Superset resolve this from their own namespace, where a bare service name would not resolve.
+  stage_query_endpoints = { for name, namespace in local.stage_namespaces : name => "http://trino.${namespace}:8080" }
+
+  # The contract's shared.query binding is required by the parser until AWS and Azure stop sharing one Trino; here
+  # it names the selected stage's.
   query_contract = {
     provider          = var.cloud_provider
     implementation    = "query.trino"
     adapter           = "query.trino"
     logical_name      = "sql_query"
     service_name      = "trino"
-    service_namespace = var.shared_namespace
+    service_namespace = local.stage_namespaces[local.selected_stage]
     http_port         = 8080
-    # Namespace-qualified: stage-scoped Dagster and Superset resolve this
-    # from their own namespace, where a bare service name would not resolve.
-    endpoint     = "http://trino.${var.shared_namespace}:8080"
-    catalog_name = local.catalog_contract.trino_catalog_name
-    catalog_ref  = local.catalog_contract.logical_name
+    endpoint          = local.stage_query_endpoints[local.selected_stage]
+    catalog_name      = local.catalog_contract.trino_catalog_name
+    catalog_ref       = local.catalog_contract.logical_name
   }
 
   orchestration_contract = {
@@ -317,6 +321,8 @@ module "provider_contract" {
       service_account      = local.stage_service_accounts[name]
       catalog_endpoint_ref = "shared/catalog_service"
       query_catalog_name   = local.stage_catalog_contracts[name].catalog_name
+      query_service_ref    = "stage/${name}/query"
+      query_endpoint       = local.stage_query_endpoints[name]
       storage = {
         provider                = var.cloud_provider
         implementation          = local.storage_implementation

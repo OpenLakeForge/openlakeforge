@@ -43,6 +43,8 @@ MIGRATED_PLATFORM_SECRETS = (
     ("polaris-bootstrap-credentials", "ROOT_CLIENT_SECRET"),
     ("openmetadata-admin", "admin-password"),
     ("seaweedfs-s3-creds", "AWS_SECRET_ACCESS_KEY"),
+    # Not generated: your own store's key (onprem spec.storage.endpoint), which olf writes into the cluster.
+    ("external-s3-creds", "AWS_SECRET_ACCESS_KEY"),
 )
 MIGRATED_SCANNED_SECRETS = (("superset-credentials", "secret-key"), ("superset-credentials", "admin-password"))
 DATABASE_SECRET = re.compile(r"postgresql-.+-creds")

@@ -123,3 +123,19 @@ def test_failed_response_is_reported(stage: FakeOpenMetadata) -> None:
 
     assert result.exit_code == 1
     assert "OpenMetadata did not list its domains" in result.output
+
+
+def test_json_output_keeps_the_contract_reads_output_off_stdout(
+    stage: FakeOpenMetadata, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    @contextlib.contextmanager
+    def environment(**_kwargs: object) -> Iterator[None]:
+        print("Initializing the backend...")
+        yield None
+
+    monkeypatch.setattr(runtime, "provider_contract_environment", environment)
+
+    result = runner.invoke(app, ["infra", "openmetadata", "list-domains", "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert len(json.loads(result.stdout)) == 2

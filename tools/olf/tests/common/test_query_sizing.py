@@ -9,7 +9,7 @@ import pytest
 import yaml
 from conftest import E2E_REPO_ROOT
 
-from olf.common.deployment.context import DeploymentContext, query_variables, shared_query_variables
+from olf.common.deployment.context import DeploymentContext, query_variables
 from olf.common.profile import Size, resolve_project, resolve_topology, validate_deployment_profile
 from olf.common.query_sizing import QUERY_SIZES_PATH, QuerySizingError, load_query_sizing
 
@@ -19,6 +19,8 @@ _USABLE_HEAP = 0.7
 
 
 def _gigabytes(quantity: str) -> float:
+    if quantity.endswith("Mi"):
+        return float(quantity.removesuffix("Mi")) / 1024
     return float(quantity.rstrip("GBi"))
 
 
@@ -36,6 +38,13 @@ def test_small_is_the_single_node_trino_the_local_values_file_already_sets() -> 
     assert small.coordinator.memory_limit == coordinator["resources"]["limits"]["memory"]
     # The chart's own default, which the values file leaves unset.
     assert small.max_memory == "4GB"
+
+
+@pytest.mark.parametrize("size", list(Size))
+def test_every_coordinator_requests_more_memory_than_its_heap(size: Size) -> None:
+    coordinator = load_query_sizing(E2E_REPO_ROOT, size).coordinator
+
+    assert _gigabytes(coordinator.memory_request) > _gigabytes(coordinator.heap)
 
 
 @pytest.mark.parametrize("size", list(Size))
@@ -186,9 +195,3 @@ def test_a_stage_override_reaches_only_its_own_coordinator(tmp_path: Path) -> No
     sizing = json.loads(query_variables(_prod_override_context(tmp_path))["query_sizing"])
 
     assert {stage: value["size"] for stage, value in sizing.items()} == {"dev": "small", "prod": "medium"}
-
-
-def test_a_shared_trino_takes_the_largest_enabled_stages_size(tmp_path: Path) -> None:
-    sizing = json.loads(shared_query_variables(_prod_override_context(tmp_path))["query_sizing"])
-
-    assert sizing == load_query_sizing(E2E_REPO_ROOT, Size.MEDIUM).terraform_value()

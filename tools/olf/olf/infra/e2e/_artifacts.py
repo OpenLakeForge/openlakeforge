@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from openlakeforge_core import LakehouseInventory
@@ -35,6 +35,44 @@ ARTIFACT_PREFIXES = ("logs/dagster/compute/",)
 # covers that window, the 1 s Flush and the upload itself.
 FIRST_V2_OBJECT_TIMEOUT_SECONDS = 420.0
 FIRST_V2_OBJECT_POLL_SECONDS = 15.0
+
+
+def external_store(provider_contracts: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """The storage binding of your own S3 store (onprem `spec.storage.endpoint`), which names no S3 Service to
+    forward to and gives every stage the same key; None for SeaweedFS. Cloud contracts look the same, so ask only
+    on an environment that can run SeaweedFS."""
+    stages: Mapping[str, Any] = provider_contracts.get("stages") or {}
+    first: Mapping[str, Any] = next(iter(stages.values()), {})
+    storage: Mapping[str, Any] = first.get("storage") or {}
+    return storage if storage.get("endpoint") and not storage.get("s3_service_name") else None
+
+
+@contextlib.contextmanager
+def external_store_client(
+    provider_contracts: Mapping[str, Any],
+    storage: Mapping[str, Any],
+    *,
+    namespace: str,
+    environ: Mapping[str, str] | None,
+    kube_context: str | None = None,
+) -> Iterator[Any]:
+    """A client at your own store's endpoint, with the key read from the cluster Secret the contract names."""
+    ops = provider_contracts["shared"]["ops_storage"]
+    with ops_store_client(
+        ops["bucket_name"],
+        service=None,
+        remote_port=None,
+        endpoint=storage["endpoint"],
+        namespace=namespace,
+        secret_name=ops["credentials_secret_name"],
+        access_key_key=ops["access_key_id_key"],
+        secret_key_key=ops["secret_access_key_key"],
+        region=storage["region"],
+        environ=environ,
+        kube_context=kube_context,
+        bucket_error=E2EError,
+    ) as client:
+        yield client
 
 
 def check_ops_artifacts(cfg: E2EConfig) -> None:
@@ -126,25 +164,13 @@ def ops_bucket_client(cfg: E2EConfig) -> Iterator[tuple[Any, str]]:
         yield aws_session(cfg_environ(cfg), region=aws_stack_region(cfg)).client("s3"), bucket
         return
 
-    ops = provider_contracts["shared"]["ops_storage"]
-    stages: dict[str, Any] = provider_contracts.get("stages") or {}
-    first_stage: dict[str, Any] = next(iter(stages.values()), {})
-    storage: dict[str, Any] = first_stage.get("storage") or {}
-    if storage.get("endpoint") and not storage.get("s3_service_name"):
-        # A customer's own store (onprem): no SeaweedFS Service to forward to, so the endpoint itself.
-        with ops_store_client(
-            bucket,
-            service=None,
-            remote_port=None,
-            endpoint=storage["endpoint"],
+    if storage := external_store(provider_contracts):
+        with external_store_client(
+            provider_contracts,
+            storage,
             namespace=cfg.platform_namespace,
-            secret_name=ops["credentials_secret_name"],
-            access_key_key=ops["access_key_id_key"],
-            secret_key_key=ops["secret_access_key_key"],
-            region=storage["region"],
             environ=cfg.environ,
             kube_context=cfg.kube_context,
-            bucket_error=E2EError,
         ) as client:
             yield client, bucket
         return

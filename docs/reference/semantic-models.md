@@ -126,6 +126,9 @@ dimensions and field labels. They stay in the Git file.
 
 A repeat deploy of the same revision writes nothing. A metric removed from Git
 is not deleted: the drift report lists it as `stale`, and a person removes it.
+A glossary tag or lineage edge that no longer follows from the model is removed
+when the deploy's bot wrote it (see
+[metadata ownership](../guides/operations/metadata-ownership.md#tags-and-lineage-a-deploy-removes)).
 The drift report also lists a metric whose definition, lineage or the table's
 key constraints differ from Git.
 

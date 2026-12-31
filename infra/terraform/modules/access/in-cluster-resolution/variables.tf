@@ -21,7 +21,7 @@ variable "ca_secret_name" {
 }
 
 variable "trust_namespaces" {
-  description = "Namespaces that receive the `olf-local-ca` ConfigMap, for pods that call a routed service by its public URL."
+  description = "Namespaces besides `namespace` that receive the `olf-local-ca` ConfigMap, for pods that verify a certificate of the local CA."
   type        = list(string)
 }
 

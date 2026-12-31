@@ -41,8 +41,11 @@ before any downloaded artifact is extracted or activated.
 directory, a sha256 fingerprint of that source (plus the catalog pins of its
 build-input images) — today only `superset`, built from `images/superset`.
 `olf release check` fails when the fingerprint no longer matches the
-directory: the image must be republished and its digest repinned before the
-change ships (#1018).
+directory, unless `components.image_sources_pending` names the current
+fingerprint: the change is not in any published image yet. A source checkout
+then refuses to deploy the pinned image, and the release pins the image it
+builds in the distribution it publishes (see
+[`images/superset`](../../images/superset/README.md)).
 
 The gate also rejects a catalog Terraform requirement that differs from any
 Terraform root's own `terraform.required_version`, so the compatibility matrix

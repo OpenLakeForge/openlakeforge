@@ -70,12 +70,10 @@ See [ADR 0008](../adr/0008-olf-owns-orchestration-and-toolchain.md).
 1. Update `release/component-catalog.yaml`'s `distribution.version` (and any
    changed component versions/digests/lockfiles) in the same PR as the code
    it describes. Run `uv run --project tools/olf --locked olf check all` locally.
-   When `images/superset` changed, record the fingerprint `olf check components`
-   prints for `components.image_sources.superset`; the check fails until you do
-   (#1018). The release pins the Superset image it builds in its own package. The
-   repository keeps the previous pin, so after the release, copy the new digest
-   from its `component-manifest.json` (`resolved_images`) into
-   `components.images.superset` and `infra/helm/values/local/superset.yaml`.
+   A change to `images/superset` needs no repin here: it merges with a
+   `components.image_sources_pending.superset` entry (see
+   [`images/superset`](../../images/superset/README.md)). The release pins the
+   Superset image it builds in the published distribution, pending or not.
 2. Add a `## [<version>]` entry to `CHANGELOG.md` with migration notes,
    replacing "Unreleased" with the release date.
 3. Merge to `main`. Confirm the latest run of
@@ -110,10 +108,10 @@ See [ADR 0008](../adr/0008-olf-owns-orchestration-and-toolchain.md).
 - Any catalog image under `components.images` is missing an `@sha256:...`
   digest, or (for images with a Helm deployment source) doesn't match the
   digest actually referenced under `infra/helm/values`.
-- Any image built from a tracked directory records a
-  `components.image_sources` fingerprint that differs from the checkout:
-  `images/superset` changed without the image being republished and its
-  digest repinned (#1018).
+- Any image built from a tracked directory differs from the source fingerprint
+  in `components.image_sources` and has no matching
+  `components.image_sources_pending` entry, or has a pending entry that is
+  stale or not needed (#1018).
 - Any `.github/workflows/*.yml` `uses:` line isn't pinned to a 40-character
   commit SHA, differs from `components.actions`, or leaves an unused catalog
   action entry behind.

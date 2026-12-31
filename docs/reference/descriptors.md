@@ -13,7 +13,9 @@ Both are validated against JSON Schemas,
 [`governance.schema.json`](../schema/governance.schema.json) and
 [`source.schema.json`](../schema/source.schema.json), and by the canonical
 inventory, with `olf check contracts`. Unknown fields are rejected at every
-level, and every identifier matches `^[a-z][a-z0-9_]*$`.
+level, and every identifier matches `^[a-z][a-z0-9_]*$`. A domain `name` and a
+product `id` also label Kubernetes pods, so they are at most 63 characters and do
+not end with `_`.
 
 Descriptors are provider-neutral: they name logical things only. They never
 contain Polaris, Glue, S3 or SeaweedFS names, endpoints, Kubernetes objects,

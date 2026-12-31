@@ -87,7 +87,7 @@ class MetadataDeployer:
     def ensure_database_schema(self, schema_fqn: str, domain: Mapping[str, Any] | None = None) -> None:
         self._reconciler.ensure_database_schema(schema_fqn, domain)
 
-    def ensure_table(self, schema_fqn: str, name: str, tags: Sequence[str] = ()) -> None:
+    def ensure_table(self, schema_fqn: str, name: str, tags: Sequence[str] | None = None) -> None:
         self._reconciler.ensure_table(schema_fqn, name, tags)
 
     def list_schema_tables(self, schema_fqn: str) -> list[dict]:

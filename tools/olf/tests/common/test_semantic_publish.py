@@ -40,7 +40,8 @@ class FakeWithMetrics(FakeOpenMetadata):
     def __init__(self) -> None:
         super().__init__()
         self.types["metric"] = {"id": "type-metric", "name": "metric", "customProperties": []}
-        self.edges: list[tuple[str, str]] = []
+        # (from, to) -> who created the edge, as `lineageDetails.createdBy` records it.
+        self.edges: dict[tuple[str, str], str] = {}
 
     def _fqn_of(self, collection: str, body: dict) -> str:
         # 1.13.6 quotes a name that contains a dot inside the entity's FQN.
@@ -51,11 +52,25 @@ class FakeWithMetrics(FakeOpenMetadata):
         if route.startswith("/api/v1/lineage/metric/"):
             self.calls.append((method, path))
             metric_id = route.rsplit("/", 1)[1]
-            return {"upstreamEdges": [{"fromEntity": a, "toEntity": b} for a, b in self.edges if b == metric_id]}
+            edges = [
+                {"fromEntity": a, "toEntity": b, "lineageDetails": {"createdBy": who}}
+                for (a, b), who in self.edges.items()
+                if b == metric_id
+            ]
+            nodes = [
+                {"id": t["id"], "type": "table", "fullyQualifiedName": t["fullyQualifiedName"]}
+                for t in self.entities["tables"].values()
+            ]
+            return {"upstreamEdges": edges, "nodes": nodes}
+        if method == "DELETE" and route.startswith("/api/v1/lineage/table/"):
+            self.calls.append((method, path))
+            _, _, _, _, _, source, _, target = route.split("/")
+            del self.edges[(source, target)]
+            return {}
         if route == "/api/v1/lineage":
             self.calls.append((method, path))
             edge = kwargs["json_body"]["edge"]
-            self.edges.append((edge["fromEntity"]["id"], edge["toEntity"]["id"]))
+            self.edges.setdefault((edge["fromEntity"]["id"], edge["toEntity"]["id"]), self.user["name"])
             return {}
         body = kwargs.get("json_body")
         if method == "POST" and route == "/api/v1/metrics":
@@ -64,12 +79,6 @@ class FakeWithMetrics(FakeOpenMetadata):
             created = super().request(method, path, **kwargs)
             created["dataProducts"] = [{"id": p["id"], "type": "dataProduct"} for p in products]
             return created
-        if method == "PATCH" and any(op["path"].endswith("/-") for op in body):
-            self.calls.append((method, path))
-            entity = next(e for e in self.entities["metrics"].values() if e["id"] == route.rsplit("/", 1)[1])
-            for op in body:
-                entity.setdefault("tags", []).append(op["value"])
-            return entity
         return super().request(method, path, **kwargs)
 
 
@@ -310,7 +319,7 @@ def test_a_metric_without_its_product_in_openmetadata_fails_before_any_write(om:
 def test_a_table_not_crawled_yet_gets_its_lineage_on_a_later_deploy(om: FakeWithMetrics) -> None:
     held = om.entities["tables"].pop(f"{SCHEMA}.fct_order_lines")
     _publisher(om).publish()
-    assert om.edges == []
+    assert om.edges == {}
 
     om.entities["tables"][f"{SCHEMA}.fct_order_lines"] = copy.deepcopy(held)
     _publisher(om).publish()
@@ -592,3 +601,74 @@ def test_a_product_that_declares_an_owner_must_hold_one_for_its_metrics_to_match
 
     assert not any("declares an owner" in p for p in unowned)
     assert any("declares an owner but OpenMetadata holds none" in p for p in owned)
+
+
+def test_composite_keys_declared_out_of_order_are_not_written_again(om: FakeWithMetrics) -> None:
+    model = _model()
+    keys = ("product_id", "account_id")
+    datasets = tuple(
+        dataclasses.replace(d, primary_key=keys) if d.name == "fct_order_lines" else d for d in model.datasets
+    )
+    relationships = tuple(
+        dataclasses.replace(r, from_columns=keys, to_columns=("account_id", "product_id"))
+        if r.to_dataset == "dim_account"
+        else r
+        for r in model.relationships
+    )
+    om.entities["tables"][f"{SCHEMA}.dim_account"]["columns"].append({"name": "product_id"})
+    publisher = _publisher(om, [dataclasses.replace(model, datasets=datasets, relationships=relationships)])
+    publisher.publish()
+    om.calls.clear()
+
+    publisher.publish()
+
+    assert om.writes == []
+    assert publisher.drift() == []
+
+
+def _without_order_lines(model: SemanticModel) -> SemanticModel:
+    """`net_revenue` reads only the account table, which carries no glossary term: a new source and no tag."""
+    metrics = tuple(
+        dataclasses.replace(m, expression="COUNT(dim_account.account_id)", references=(("dim_account", "account_id"),))
+        if m.name == "net_revenue"
+        else m
+        for m in model.metrics
+    )
+    return dataclasses.replace(model, metrics=metrics)
+
+
+def test_a_redeploy_removes_the_bots_stale_glossary_tag_and_edge_and_keeps_a_persons(om: FakeWithMetrics) -> None:
+    _publisher(om).publish()
+    metric = om.entities["metrics"]["net_revenue_dev"]
+    ids = {fqn.rpartition(".")[2]: table["id"] for fqn, table in om.entities["tables"].items()}
+    person_tag = {"tagFQN": "sales.Margin", "source": "Glossary", "labelType": "Manual", "appliedBy": "ana"}
+    metric["tags"].append(person_tag)
+    om.edges[(ids["dim_channel"], metric["id"])] = "ana"
+    publisher = _publisher(om, [_without_order_lines(_model())])
+
+    report = {item.fqn: item.detail for item in publisher.drift() if item.entity == "metric"}["net_revenue_dev"]
+    publisher.publish()
+
+    assert "tags" in report and f"extra lineage from {SCHEMA}.fct_order_lines" in report
+    assert "dim_channel" not in report
+    assert metric["tags"] == [person_tag]
+    sources = {source for source, target in om.edges if target == metric["id"]}
+    assert sources == {ids["dim_account"], ids["dim_channel"]}
+
+    om.calls.clear()
+    publisher.publish()
+
+    assert om.writes == []
+    assert publisher.drift() == []
+
+
+def test_a_deploy_signed_in_as_a_person_removes_no_tag_or_edge(om: FakeWithMetrics) -> None:
+    om.user = {"name": "admin", "isBot": False}
+    _publisher(om).publish()
+    metric = om.entities["metrics"]["net_revenue_dev"]
+    tags, edges = list(metric["tags"]), set(om.edges)
+
+    _publisher(om, [_without_order_lines(_model())]).publish()
+
+    assert metric["tags"] == tags
+    assert edges < set(om.edges)

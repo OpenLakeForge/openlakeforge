@@ -14,8 +14,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,6 +25,7 @@ from olf.infra import project_activation
 from olf.infra.artifact_store import ArtifactStoreError, S3RevisionStore, artifact_bucket, artifact_storage_client
 from olf.infra.contracts import CONTRACT_STAGE_ENV
 from olf.infra.dagster_jobs import dagster_client
+from olf.infra.e2e._artifacts import external_store, ops_bucket_client
 from olf.infra.e2e._assertions import _openmetadata_e2e_login, openmetadata_client, superset_client
 from olf.infra.e2e._isolation import _materialized_tables, _stage_bucket
 from olf.infra.e2e._layers import configured_layers
@@ -266,11 +267,18 @@ def _login(cfg: E2EConfig, client: Any, token: str | None) -> None:
     _openmetadata_e2e_login(client, password)
 
 
-def _store(cfg: E2EConfig, bucket: str) -> AbstractContextManager[Any]:
-    """A client with the platform identity's key, which reads every bucket. A managed store has no service to forward
-    to, so it is reached at its own endpoint."""
+@contextmanager
+def _store(cfg: E2EConfig, bucket: str) -> Iterator[Any]:
+    """A client with the platform identity's key, which reads every bucket. A managed store and your own store have
+    no service to forward to, so they are reached at their own endpoint."""
+    if cfg.env == "onprem" and external_store(load_provider_contracts_or_raise(cfg)):
+        # The key in the cluster Secret, as `olf infra backup` uses it: nothing has to be exported.
+        with ops_bucket_client(cfg) as (client, _):
+            yield client
+        return
     via = "direct" if cfg.env in ("scaleway", "ovhcloud") else "port-forward"
-    return artifact_storage_client(via, bucket, environ={**os.environ, **cfg_environ(cfg)})
+    with artifact_storage_client(via, bucket, environ={**os.environ, **cfg_environ(cfg)}) as client:
+        yield client
 
 
 def _activation(cfg: E2EConfig, stage: str) -> State:

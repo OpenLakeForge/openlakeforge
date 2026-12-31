@@ -118,6 +118,7 @@ def test_migrated_credentials_are_found_in_every_namespace_by_name_and_key(monke
         ("olf-dev", "postgresql-dagster-dev-creds", "postgresql-password"): "d" * 32,
         ("olf-system", "seaweedfs-s3-creds", "AWS_SECRET_ACCESS_KEY"): "a" * 40,
         ("olf-dev", "seaweedfs-dev-s3-creds", "AWS_SECRET_ACCESS_KEY"): "b" * 40,
+        ("olf-system", "external-s3-creds", "AWS_SECRET_ACCESS_KEY"): "e" * 40,
     }
 
     def secret_value(name: str, key: str, namespace: str, **_kwargs: Any) -> str:
@@ -142,6 +143,7 @@ def test_migrated_credentials_are_found_in_every_namespace_by_name_and_key(monke
         "olf-dev/postgresql-dagster-dev-creds/postgresql-password": "d" * 32,
         "olf-system/seaweedfs-s3-creds/AWS_SECRET_ACCESS_KEY": "a" * 40,
         "olf-dev/seaweedfs-dev-s3-creds/AWS_SECRET_ACCESS_KEY": "b" * 40,
+        "olf-system/external-s3-creds/AWS_SECRET_ACCESS_KEY": "e" * 40,
     }
 
 

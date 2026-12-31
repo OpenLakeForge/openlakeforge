@@ -164,7 +164,7 @@ def deploy_openmetadata_metadata(
             run_trino_ingestion(source, namespace=namespace, service=cfg.catalog_service)
             client = route.client(om.OpenMetadataClient, token=token)
             if seed_demo_owners:
-                if not client.token:  # no SSO, so no automation bot: the deployer logs in only after this
+                if not client.token:  # no automation bot Secret yet: the deployer logs in only after this
                     client.login(cfg.admin_email, cfg.admin_password)
                 from olf.infra.openmetadata._demo_seed import seed_demo_owners as seed
 
@@ -356,7 +356,7 @@ def openmetadata_bootstrap(
     ),
     om_url: str = typer.Option("", "--om-url", help="OpenMetadata URL; default is a port-forward to the service."),
     sso: bool = typer.Option(
-        False, "--sso", help="Also create the admin automation bot and the read-only signup baseline SSO needs."
+        False, "--sso", help="Also restrict what a new sign-in may do and repair sign-in emails, as SSO needs."
     ),
     catalog_service: str = typer.Option(
         "", "--catalog-service", help="Also seed OpenLineage, this lakehouse database service and its databases."
@@ -462,7 +462,6 @@ def bootstrap_from_contract(contracts: ProviderContracts, *, environ: Mapping[st
 
     SSO follows the ConfigMap the governance module publishes only when an issuer is configured.
     """
-    from olf.common.profile import StageName
     from olf.infra import k8s
     from olf.infra import openmetadata as om
     from olf.infra.openmetadata._platform import bootstrap_inputs, retire_governance, run_bootstrap
@@ -470,15 +469,15 @@ def bootstrap_from_contract(contracts: ProviderContracts, *, environ: Mapping[st
         replicate_ingestion_bot,
         replication_namespaces,
         revoke_trino_crawl,
+        stages_without_shared_crawl,
     )
     from olf.infra.openmetadata._sso import CONFIGMAP
 
     governed, revoked = replication_namespaces(contracts)
     try:
-        ungoverned = [stage.value for stage in StageName if stage not in contracts.governed_stages]
-        revoke_trino_crawl(
-            config.shared_namespace(environ=environ), revoked, ungoverned_stages=ungoverned, environ=environ
-        )
+        shared = config.shared_namespace(environ=environ)
+        stale = stages_without_shared_crawl(contracts, shared)
+        revoke_trino_crawl(shared, revoked, stale_stages=stale, environ=environ)
     except k8s.KubectlError as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     inputs = bootstrap_inputs(contracts)
@@ -527,15 +526,19 @@ def openmetadata_list_domains(
     json_output: bool = typer.Option(False, "--json", help="Print the domains as JSON."),
 ) -> None:
     """List the domains OpenMetadata exposes, sorted by name. Read-only."""
+    from olf.infra.commands.deployment import _progress_to_stderr
     from olf.infra.commands.runtime import provider_contract_environment
 
-    with provider_contract_environment(
-        provider=provider,
-        profile="",
-        cluster_name=cluster_name,
-        kubeconfig_path=kubeconfig_path,
-        project_root=project_root,
-    ) as contract:
+    with (
+        _progress_to_stderr(json_output),
+        provider_contract_environment(
+            provider=provider,
+            profile="",
+            cluster_name=cluster_name,
+            kubeconfig_path=kubeconfig_path,
+            project_root=project_root,
+        ) as contract,
+    ):
         domains = sorted(list_openmetadata_domains(environ=contract))
     if json_output:
         typer.echo(json.dumps([{"name": name, "displayName": display} for name, display in domains], indent=2))

@@ -130,6 +130,11 @@ class FakeCloudBackend:
             project_code_repository="registry/project-code",
         )
 
+    def require_nodes_schedulable(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        self.calls.append("require_nodes_schedulable")
+
     def cluster_reachable(self, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]) -> bool:
         self.calls.append("cluster_reachable")
         return self.cluster_reachable_result
@@ -197,8 +202,14 @@ class FakeCloudBackend:
     ) -> None:
         self.calls.append(f"after_platform_destroy(empty_buckets={empty_buckets})")
 
+    def before_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
+        self.calls.append("before_foundation_destroy")
+
     def after_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
         self.calls.append("after_foundation_destroy")
+
+    def report_foundation_leftovers(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
+        self.calls.append("report_foundation_leftovers")
 
     def before_platform_apply_attempt(
         self,

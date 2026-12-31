@@ -113,6 +113,12 @@ class CloudBackend(Protocol):
         self, tools: Toolkit, *, foundation_terraform_dir: Path, env: Mapping[str, str]
     ) -> FoundationFacts: ...
 
+    def require_nodes_schedulable(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        """Runs once the applied foundation's API answers: raise when a node cannot take pods (OVHcloud)."""
+        return None
+
     def cluster_reachable(self, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]) -> bool:
         """Cheap existence probe (`eks describe-cluster` / `aks show`) used by foundation-down."""
 
@@ -181,9 +187,17 @@ class CloudBackend(Protocol):
         outside Terraform (OVHcloud's buckets and users)."""
         return None
 
+    def before_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
+        """Runs before the foundation Terraform destroy: read what can only be read while the cluster exists."""
+        return None
+
     def after_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
         """Runs after the foundation Terraform destroy: delete what the cloud made for the cluster and keeps once the
         cluster is gone (OVHcloud's `k8s-cluster-<id>` gateway)."""
+        return None
+
+    def report_foundation_leftovers(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
+        """The last thing a foundation destroy does: warn about what outlived the cluster. Never raises."""
         return None
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]: ...
@@ -200,6 +214,10 @@ class CloudBackend(Protocol):
 
     def forward_base_targets(self) -> tuple[ForwardTarget, ...]:
         """Infra port-forward targets present unconditionally (trino, plus Azure's seaweedfs/polaris)."""
+
+    def forward_base_namespace(self, config: CloudDeploymentConfig) -> str:
+        """Where `forward_base_targets` run: the shared namespace unless a root runs them per stage."""
+        return config.context.shared_namespace
 
     def artifact_transport(self) -> str:
         """`--via` mode for artifact revision activation/upload: 'direct' or 'port-forward'."""

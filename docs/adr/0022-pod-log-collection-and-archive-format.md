@@ -169,8 +169,11 @@ signals, their thresholds and the spool probe are in
   signal is not computed for the platform prefix.
 - The API's one log reader key covers every stage's archive and the platform's,
   so its permission matrix is all that separates their readers.
-- No workload sets `openlakeforge.io/domain` or `openlakeforge.io/product` yet,
-  so those record fields stay in `missing`.
+- Only a product job's run pod and step pods set `openlakeforge.io/domain` and
+  `openlakeforge.io/product`. Every other pod's records, a Floe Job's included,
+  name both fields in `missing`, as do records archived before the labels:
+  dagster-floe takes pod labels from the runner profile, which is one for all
+  domains and products.
 - Per-node CPU and memory are not claimed: `_log_footprint.py` measures them
   per cluster.
 - On AWS and Azure a Job pod deleted between two CronJob runs is lost and
@@ -221,5 +224,7 @@ signals, their thresholds and the spool probe are in
   AWS.
 - 2026-12-27: D1 names every provider where the collector runs.
 - 2026-12-28 (#2158): D6: OVHcloud's bucket Job sets the lifecycle rules.
+- 2026-12-30 (#1411): Consequences: product run and step pods carry the domain
+  and product labels.
 - 2026-12-30 (#1410): D6: lifecycle rules checked again on SeaweedFS 4.59; the
   path TTL stays.

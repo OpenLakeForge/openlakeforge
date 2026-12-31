@@ -224,7 +224,9 @@ def test_drift_reports_a_stale_olf_tag_on_a_gold_table_whose_product_declares_no
     deployer = _deployer(tmp_path, fake, monkeypatch)
     deployer.deploy()
     label = {"source": "Classification", "labelType": "Manual"}
-    fake.entities["tables"][f"{CORE}.dim_account"]["tags"].append({"tagFQN": "Tier.Tier1", **label})
+    fake.entities["tables"][f"{CORE}.dim_account"]["tags"].append(
+        {"tagFQN": "Tier.Tier1", "appliedBy": "olf-automation", **label}
+    )
     fake.entities["tables"][f"{CORE}.dim_account"]["tags"].append(
         {"tagFQN": "DataSensitivity.Internal", "source": "Classification", "labelType": "Derived"}
     )

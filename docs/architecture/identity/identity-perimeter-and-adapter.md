@@ -159,9 +159,9 @@ so a CronJob sets them from GitHub teams (D11).
 
 ## Local cluster notes
 
-`*.localhost` is loopback for some clients, so back-channel token and JWKS
-calls need the pod to reach Traefik at `*.<base_domain>` and trust the local
-CA; the local root does both (ADR 0013). curl resolves `*.localhost` to
+`*.localhost` is loopback for some clients, so a pod that calls the issuer's
+public URL, which only OpenMetadata does (ADR 0013), needs to reach Traefik at
+`*.<base_domain>` and trust the local CA; the local root does both. curl resolves `*.localhost` to
 loopback itself without asking DNS, while getaddrinfo-based clients get the
 Traefik address from cluster DNS. Single sign-on across hosts needs a cookie
 on `.<base_domain>`: curl (libpsl) and headless Chromium both accepted a
@@ -171,7 +171,8 @@ rejected `Domain=.localhost`. Firefox and Safari were not tested.
 The rewrite sends `<base_domain>` and every name under it to the Traefik
 Service, and replaces the cluster's `Corefile` key, so it is removed with the
 cluster. The local CA root is published as ConfigMap `olf-local-ca` (key
-`ca.crt`) in `olf-system` and every stage namespace. Dex mounts it only to trust
+`ca.crt`) in `olf-system` and, with the DuckDB query engine, every stage's query
+namespace. Dex mounts it only to trust
 a GitHub Enterprise host, which is not an issuer call.
 
 With `spec.access.tls: none` (development on `*.localhost`), Dex issues

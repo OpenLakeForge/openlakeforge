@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shlex
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -46,6 +47,13 @@ ADOPT_ATTEMPTS = 60
 # A gateway goes in about a minute; wait up to 5.
 GATEWAY_POLL_SECONDS = 10
 GATEWAY_ATTEMPTS = 30
+# A node the provider calls READY can keep this taint for an hour; wait up to 10 minutes for every node to lose it.
+UNINITIALIZED_TAINT = "node.cloudprovider.kubernetes.io/uninitialized"
+NODE_POLL_SECONDS = 15
+NODE_ATTEMPTS = 40
+# The nodes' instances are deleted after the cluster, on OVHcloud's own time; wait up to 5 minutes.
+LEFTOVER_POLL_SECONDS = 15
+LEFTOVER_ATTEMPTS = 20
 _sleep = time.sleep
 REQUIRED_ENV: tuple[str, ...] = (
     "OVH_CLIENT_ID",
@@ -69,6 +77,8 @@ class OvhcloudBackend(S3CloudBackend):
         # The cluster's id, read while it still exists: once the foundation destroy deletes it, its gateway's name
         # (`k8s-cluster-<id>`) is all that is left of it.
         self._cluster_id: str | None = None
+        # The ids and names of the cluster's nodes and their instances, read before the destroy. None: not read.
+        self._nodes: tuple[set[str], set[str]] | None = None
 
     def preflight(self, tools: Toolkit, *, env: Mapping[str, str]) -> None:
         missing = [name for name in REQUIRED_ENV if not env.get(name)]
@@ -91,7 +101,7 @@ class OvhcloudBackend(S3CloudBackend):
 
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         topology = config.context.topology
-        # The shared Trino's size (the largest stage's) sizes the pool: nothing else scales.
+        # The largest stage's Trino size picks the pool: nothing else scales.
         pool = load_node_pool(config.context.paths.distribution_root, self.scope, topology.query_size)
         return {
             "ovh_endpoint": _env(environ, "OVH_ENDPOINT", "ovh-eu"),
@@ -227,6 +237,44 @@ class OvhcloudBackend(S3CloudBackend):
         with os.fdopen(fd, "w") as handle:
             handle.write(facts.kubeconfig)
 
+    def require_nodes_schedulable(
+        self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
+    ) -> None:
+        kubeconfig = config.paths.kubeconfig_path
+        log.step("Waiting for every OVHcloud node to be schedulable...")
+        for attempt in range(NODE_ATTEMPTS):
+            if attempt:
+                _sleep(NODE_POLL_SECONDS)
+            result = tools.kubectl.get(
+                "nodes", output="json", context=facts.kube_context, kubeconfig=kubeconfig, env=env, check=False
+            )
+            nodes = json.loads(result.stdout)["items"] if result.returncode == 0 else None
+            stuck = {node["metadata"]["name"]: reasons for node in nodes or [] if (reasons := _node_problems(node))}
+            if nodes and not stuck:
+                return
+        waited = f"after {NODE_ATTEMPTS * NODE_POLL_SECONDS} seconds"
+        billing = "The cluster keeps billing until then."
+        if not nodes:
+            found = "the node list could not be read" if nodes is None else "no node has joined the cluster"
+            raise DeploymentPreconditionError(
+                f"OVHcloud: {found} {waited}. Check the cluster's node pool in the OVHcloud control panel, then run "
+                f"the deploy again. {billing}"
+            )
+        lines = [f"OVHcloud nodes are still not schedulable {waited}:"]
+        lines += [f"  {name}: {', '.join(reasons)}" for name, reasons in stuck.items()]
+        lines.append(
+            "Check each node in the OVHcloud control panel and delete it there, so that the node pool replaces it."
+        )
+        tainted = [name for name, reasons in stuck.items() if any(UNINITIALIZED_TAINT in item for item in reasons)]
+        if tainted:
+            lines.append("If OVHcloud calls a tainted node ready, you can remove its taint instead:")
+            lines += [
+                f"  kubectl --kubeconfig {shlex.quote(str(kubeconfig))} taint nodes {name} {UNINITIALIZED_TAINT}-"
+                for name in tainted
+            ]
+        lines.append(f"Then run the deploy again. {billing}")
+        raise DeploymentPreconditionError("\n".join(lines))
+
     def bucket_object_counts(
         self, config: CloudDeploymentConfig, tools: Toolkit, facts: FoundationFacts, *, env: Mapping[str, str]
     ) -> dict[str, int]:
@@ -319,6 +367,62 @@ class OvhcloudBackend(S3CloudBackend):
                     f"{API}/cloud/project/{service}/user/{user['id']}", headers=headers, timeout=30
                 ).raise_for_status()
 
+    def before_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
+        """An instance carries nothing that links it to a cluster, so the nodes are listed while there is one."""
+        if self._cluster_id is None:
+            return
+        service = env["OVH_CLOUD_PROJECT_SERVICE"]
+        try:
+            listing = _get(f"/cloud/project/{service}/kube/{self._cluster_id}/node", _token(env))
+            listing.raise_for_status()
+            nodes = listing.json()
+            ids = {str(node["instanceId"]) for node in nodes if node.get("instanceId")}
+            names = {str(node["name"]) for node in nodes if node.get("name")}
+        except (requests.RequestException, KeyError, ValueError, TypeError, AttributeError):
+            return
+        if ids or names:
+            self._nodes = (ids, names)
+
+    def report_foundation_leftovers(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
+        service = env["OVH_CLOUD_PROJECT_SERVICE"]
+        unchecked = (
+            "Leftover OVHcloud instances were not checked, because {}. A node's instance can outlive its cluster: "
+            "check the project's instances in the OVHcloud control panel"
+        )
+        if self._nodes is None:
+            log.warn(unchecked.format("the cluster's nodes could not be listed before the destroy"))
+            return
+        ids, names = self._nodes
+        log.step("Checking that no node's instance outlived the cluster...")
+        left: list[str] | None = None
+        for attempt in range(LEFTOVER_ATTEMPTS):
+            if attempt:
+                _sleep(LEFTOVER_POLL_SECONDS)
+            try:
+                listing = _get(f"/cloud/project/{service}/instance", _token(env))
+                listing.raise_for_status()
+                left = [
+                    f"  {item.get('name')} (id {item.get('id')}, status {item.get('status')}, "
+                    f"region {item.get('region')})"
+                    for item in listing.json()
+                    if (item.get("id") in ids or item.get("name") in names)
+                    and item.get("status") not in ("DELETED", "DELETING")
+                ]
+            except (requests.RequestException, KeyError, ValueError, TypeError, AttributeError):
+                left = None
+                continue
+            if not left:
+                return
+        if left is None:
+            log.warn(unchecked.format("the project's instances could not be listed"))
+            return
+        log.warn(
+            "These instances of the destroyed cluster's nodes are still on the OVHcloud project:\n"
+            + "\n".join(left)
+            + "\nDelete them in the OVHcloud control panel, or with DELETE /cloud/project/"
+            f"{service}/instance/<id>"
+        )
+
     def after_foundation_destroy(self, config: CloudDeploymentConfig, *, env: Mapping[str, str]) -> None:
         """MKS makes a `k8s-cluster-<id>` gateway and private network for the cluster's load balancer and keeps both
         when the cluster goes. The gateway bills hourly, and a project holds four: the fifth deployment's load
@@ -379,6 +483,15 @@ def _scan_clusters(env: Mapping[str, str], token: str, name: str) -> tuple[tuple
         elif body.get("name") == name:
             match = (cluster_id, str(body.get("status")))
     return match, unreadable
+
+
+def _node_problems(node: Mapping[str, Any]) -> list[str]:
+    conditions = node.get("status", {}).get("conditions", [])
+    ready = any(item.get("type") == "Ready" and item.get("status") == "True" for item in conditions)
+    problems = [] if ready else ["not Ready"]
+    if any(taint.get("key") == UNINITIALIZED_TAINT for taint in node.get("spec", {}).get("taints", [])):
+        problems.append(f"tainted {UNINITIALIZED_TAINT}")
+    return problems
 
 
 def _recorded_cluster_id(state: str) -> str:

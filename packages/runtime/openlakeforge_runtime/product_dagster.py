@@ -410,6 +410,18 @@ def _run_sized(tags: dict[str, str], size: JobSize | None) -> dict[str, str]:
     return {**tags, K8S_CONFIG_TAG: json.dumps(config, sort_keys=True)}
 
 
+def _product_labels(spec: ProductDefinitionSpec) -> dict[str, str]:
+    """The pod labels the log collector reads a record's `domain` and `product` from."""
+    return {"openlakeforge.io/domain": spec.domain, "openlakeforge.io/product": spec.product}
+
+
+def _product_labelled(tags: dict[str, str], spec: ProductDefinitionSpec) -> dict[str, str]:
+    """`tags` with the product's labels on the run pod, beside what its `dagster-k8s/config` already carries."""
+    config = json.loads(tags.get(K8S_CONFIG_TAG, "{}"))
+    config["pod_template_spec_metadata"] = {"labels": _product_labels(spec)}
+    return {**tags, K8S_CONFIG_TAG: json.dumps(config, sort_keys=True)}
+
+
 def _dbt_op_name(product: str) -> str:
     return f"{product}{DBT_OP_SUFFIX}"
 
@@ -440,7 +452,9 @@ def _executor(spec: ProductDefinitionSpec, inputs: ResolvedProductInputs) -> Exe
         # The NetworkPolicies select run pods by this label, and a step does a run pod's work.
         "step_k8s_config": {
             **config,
-            "pod_template_spec_metadata": {"labels": {"app.kubernetes.io/component": "run_worker"}},
+            "pod_template_spec_metadata": {
+                "labels": {"app.kubernetes.io/component": "run_worker", **_product_labels(spec)}
+            },
         },
     }
     if size is not None:
@@ -722,7 +736,7 @@ def build_product_definitions(spec: ProductDefinitionSpec) -> Definitions:
         ),
         executor_def=_executor(spec, inputs),
         tags={
-            **_run_sized(_bronze_source_binding_tags(inputs), _job_size(spec.job_name)),
+            **_product_labelled(_run_sized(_bronze_source_binding_tags(inputs), _job_size(spec.job_name)), spec),
             SILVER_DOMAIN_TAG: spec.domain,
             PRODUCT_TAG: spec.product,
         },

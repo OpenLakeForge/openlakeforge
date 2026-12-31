@@ -1715,6 +1715,7 @@ _SIZE = JobSize(
     floe=_LARGE,
     dbt=JobResources(cpu="4", memory_mb=8192, memory_limit_mb=16384),
 )
+_SALES_LABELS = {"openlakeforge.io/domain": "sales", "openlakeforge.io/product": "order_revenue"}
 _BINDING_ENV = [{"name": "CRM_TOKEN", "valueFrom": {"secretKeyRef": {"name": "crm", "key": "token"}}}]
 
 
@@ -1767,6 +1768,28 @@ def test_another_jobs_size_leaves_this_job_at_the_platforms(tmp_path: Path, monk
     assert _k8s_config(job.tags)["container_config"] == {"env": _BINDING_ENV}
 
 
+def test_a_product_run_pod_is_labelled_with_its_domain_and_product_beside_the_launchers_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dagster_k8s.job import DagsterK8sJobConfig, construct_dagster_k8s_job, get_user_defined_k8s_config
+
+    (job,) = _sales_product(monkeypatch, tmp_path, {}).jobs
+
+    # Built the way the run launcher builds the run pod from the job's tags.
+    pod = construct_dagster_k8s_job(
+        DagsterK8sJobConfig(job_image="project-code", instance_config_map="dagster-instance"),
+        args=[],
+        job_name="dagster-run-1",
+        component="run_worker",
+        user_defined_k8s_config=get_user_defined_k8s_config(job.tags),
+        labels={"dagster/run-id": "1"},
+    ).spec.template
+
+    expected = {**_SALES_LABELS, "dagster/run-id": "1", "app.kubernetes.io/component": "run_worker"}
+    assert expected.items() <= pod.metadata.labels.items()
+    assert [env.name for env in pod.spec.containers[0].env if env.name == "CRM_TOKEN"] == ["CRM_TOKEN"]
+
+
 def test_on_an_in_pod_engine_the_dbt_step_alone_takes_the_dbt_part(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1777,8 +1800,11 @@ def test_on_an_in_pod_engine_the_dbt_step_alone_takes_the_dbt_part(
 
     step = config["step_k8s_config"]
     assert step["container_config"] == {"env": _BINDING_ENV, "resources": _SIZE.run.kubernetes()}
-    # The NetworkPolicies select run pods by this label, and a step does a run pod's work.
-    assert step["pod_template_spec_metadata"]["labels"] == {"app.kubernetes.io/component": "run_worker"}
+    # The NetworkPolicies select run pods by the component label, and a step does a run pod's work.
+    assert step["pod_template_spec_metadata"]["labels"] == {
+        "app.kubernetes.io/component": "run_worker",
+        **_SALES_LABELS,
+    }
     assert set(config["per_step_k8s_config"]) == {gold.op.name}
     assert config["per_step_k8s_config"][gold.op.name]["container_config"] == {"resources": _SIZE.dbt.kubernetes()}
 

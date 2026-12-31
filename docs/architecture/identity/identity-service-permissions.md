@@ -28,9 +28,9 @@ in the design below:
   configuration in the ConfigMap `openmetadata-sso-config` without the client
   secret, which `olf` adds from its Secret reference, so it is neither in Helm
   values nor in Terraform state.
-- **Automation identity.** While basic login still works `olf`'s bootstrap,
-  run after the platform apply, creates an admin bot `olf-automation` and
-  stores its JWT in the Secret `openmetadata-automation-bot` (key
+- **Automation identity.** `olf`'s bootstrap, run after the platform apply,
+  creates an admin bot `olf-automation`, with sign-in on or off (with sign-in
+  on, while basic login still works), and stores its JWT in the Secret `openmetadata-automation-bot` (key
   `OPENMETADATA_AUTOMATION_JWT`). Later bootstrap runs,
   `olf infra openmetadata deploy-metadata` and `olf e2e` use it. `ingestion-bot`
   is unchanged (it is replicated into stage namespaces, so it must not be an
@@ -57,8 +57,8 @@ in the design below:
   password does not log in, it is set through
   `PUT /api/v1/users/changePassword`, so a stack first deployed with identity
   does not come back with `admin` / `admin`. A server already on basic login
-  gets the password check alone, and a stack with no automation bot (never
-  deployed with identity) is left to the release's basic login.
+  gets the password check alone, and a stack with no automation bot Secret yet
+  is left to the release's basic login.
 - **Not done.** The bootstrap removes the `Organization`
   default roles and `NoOwner-Rule` before it enables SSO (OM-12); the payloads are
   unverified at runtime.
@@ -164,7 +164,7 @@ what a connection can read.
 
 | Setting | Value |
 | --- | --- |
-| `AUTH_TYPE` | `AUTH_OAUTH`, one provider named `olf`, Authlib `server_metadata_url` from `issuer_url`. `authlib` comes with the base image |
+| `AUTH_TYPE` | `AUTH_OAUTH`, one provider named `olf`. With an `internal_url` (Dex) Authlib is given `issuer` and the authorize URL on `issuer_url`, and the token, keys and userinfo URLs on `internal_url`; an `external` issuer is discovered (`server_metadata_url`). `authlib` comes with the base image |
 | Client secret | `secretKeyRef` env, `configOverrides` reads `os.environ`, nothing inline. Superset runs per stage but the contract Secret is in the shared namespace and a `secretKeyRef` cannot cross namespaces (**V** `environments/local/main.tf`), so the Secret is replicated into each analytics stage namespace, as the ingestion-bot Secret is. OpenMetadata runs in the shared namespace and needs no copy |
 | User info | Register an `oauth_user_info_getter` from `FLASK_APP_MUTATOR` (FAB's own providers read only `groups`): read the claim named by `role_claim` from the ID token, string or list, and return it as `role_keys`. No claim name appears in Superset code except through the contract. The username is namespaced (`oidc-<preferred_username>`): `auth_user_oauth` finds a user by username and, with sync on, rewrites its roles (**V**), so an issuer user named `admin` must not resolve to the local `admin` account |
 | `AUTH_ROLES_MAPPING` | Expanded from the contract: every claim value of `role_mapping[r]` maps to the grant of `r`: `platform-admin` to `["Admin"]`, `data-engineer` to `["Alpha"]`, `analyst` to `["Gamma", "olf_data_access"]`, `viewer` to `["Public", "olf_data_access"]`. Several roles give the union (**V** `get_roles_from_keys`), consistent with monotonic grants |

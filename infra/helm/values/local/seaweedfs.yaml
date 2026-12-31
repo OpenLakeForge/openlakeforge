@@ -45,7 +45,7 @@ master:
     type: "emptyDir"
   resources:
     requests:
-      cpu: 100m
+      cpu: 25m
       memory: 128Mi
     limits:
       memory: 256Mi
@@ -78,8 +78,8 @@ volume:
     type: "emptyDir"
   resources:
     requests:
-      cpu: 100m
-      memory: 256Mi
+      cpu: 25m
+      memory: 128Mi
     limits:
       memory: 512Mi
 
@@ -110,8 +110,8 @@ filer:
     type: "emptyDir"
   resources:
     requests:
-      cpu: 100m
-      memory: 256Mi
+      cpu: 25m
+      memory: 192Mi
     limits:
       memory: 512Mi
 
@@ -160,7 +160,7 @@ s3:
   # settles at 80-220 MiB.
   resources:
     requests:
-      cpu: 100m
+      cpu: 50m
       memory: 192Mi
     limits:
       memory: 384Mi

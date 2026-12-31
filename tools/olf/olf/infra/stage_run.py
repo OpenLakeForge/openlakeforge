@@ -284,7 +284,8 @@ class EnvSpec:
     # A managed cloud's ops services (collector, metrics, alerts): the assertions that need only kubectl and the
     # contract run. The kind drills stay closed, and those that read through SeaweedFS's port-forward need it.
     ops_services: bool = False
-    # The local platform root deploys the demo seed and the governance reconciler CronJob.
+    # The local platform root deploys the demo seed, the governance reconciler CronJob and what the stage isolation
+    # probe reads: a Trino, a Dagster and storage Secrets per stage.
     local_stack: bool = False
 
 

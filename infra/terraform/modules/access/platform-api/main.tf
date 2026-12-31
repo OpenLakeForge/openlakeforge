@@ -301,7 +301,7 @@ resource "kubernetes_deployment_v1" "platform_api" {
           resources {
             requests = {
               cpu    = "10m"
-              memory = "64Mi"
+              memory = "128Mi"
             }
             limits = {
               memory = "192Mi"

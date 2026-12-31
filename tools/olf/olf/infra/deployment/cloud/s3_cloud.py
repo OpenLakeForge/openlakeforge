@@ -14,7 +14,7 @@ from olf.common.deployment.context import (
     bucket_variables,
     job_variables,
     observability_variables,
-    shared_query_variables,
+    query_variables,
     source_egress_variables,
     topology_variables,
 )
@@ -93,7 +93,7 @@ class S3CloudBackend(CloudBackend):
             | bucket_variables(config.context)
             | observability_variables(config.context)
             | alert_receiver_secrets_variables(config.context)
-            | shared_query_variables(config.context)
+            | query_variables(config.context)
             | job_variables(config.context)
             # Sizes the metrics volume: a managed store has none to size.
             | {"storage_size": topology.storage_size.value}
@@ -125,6 +125,10 @@ class S3CloudBackend(CloudBackend):
 
     def forward_base_targets(self) -> tuple[ForwardTarget, ...]:
         return (ForwardTarget("trino", "svc/trino", 8080, 8080),)
+
+    def forward_base_namespace(self, config: CloudDeploymentConfig) -> str:
+        # The selected stage's own Trino.
+        return config.namespace
 
     def artifact_transport(self) -> str:
         return "direct"

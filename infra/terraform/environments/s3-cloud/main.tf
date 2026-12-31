@@ -98,9 +98,7 @@ locals {
   ]), [var.ops_bucket_name])
   store_stage_credentials = {
     for name, binding in local.stage_storage : name => {
-      namespace = local.stage_namespaces[name]
-      # The shared Trino reads each stage's catalog with that stage's own key.
-      extra_namespaces        = [var.shared_namespace]
+      namespace               = local.stage_namespaces[name]
       credentials_secret_name = binding.credentials_secret_name
       bronze_bucket_name      = binding.bronze_bucket_name
       silver_bucket_name      = binding.silver_bucket_name
@@ -142,7 +140,7 @@ locals {
   quality_reconciler_secrets = var.platform_api_image == null ? {} : { for name in keys(local.governed_stages) : name => "quality-reconciler-${name}-s3-creds" }
   runbook_base_url           = coalesce(var.runbook_base_url, "https://github.com/OpenLakeForge/openlakeforge/blob/main/docs/guides/operations/alerts.md")
   metrics_enabled            = var.observability.metrics_enabled
-  trino_scrape_targets       = { platform = "${module.trino.service_name}.${var.shared_namespace}.svc:${module.trino.http_port}" }
+  trino_scrape_targets       = { for name, namespace in local.stage_namespaces : name => "${module.trino[name].service_name}.${namespace}.svc:${module.trino[name].http_port}" }
   metrics_size               = yamldecode(file("${path.root}/../../../../release/storage-sizes.yaml")).sizes[var.storage_size].metrics
   dagster_graphql_urls = {
     for name in keys(local.enabled_stages) :
@@ -425,17 +423,24 @@ module "polaris" {
   ]
 }
 
+# One coordinator per stage, in the stage's namespace, holding only that
+# stage's catalogs and its own object-store key (ADR 0019 D8).
 module "trino" {
-  source = "../../modules/query/trino"
+  source   = "../../modules/query/trino"
+  for_each = local.enabled_stages
 
-  namespace               = kubernetes_namespace_v1.shared.metadata[0].name
-  base_values_file        = "${path.root}/../../../helm/values/local/trino.yaml"
-  chart_package_path      = var.trino_chart_package_path
-  storage_contract        = local.storage_contract
-  catalog_contract        = local.catalog_contract
-  stage_catalog_contracts = local.stage_catalog_contracts
-  stage_storage_secrets   = { for name, binding in local.stage_storage : name => binding.credentials_secret_name }
-  query_sizing            = var.query_sizing
+  namespace          = kubernetes_namespace_v1.stage[each.key].metadata[0].name
+  base_values_file   = "${path.root}/../../../helm/values/local/trino.yaml"
+  chart_package_path = var.trino_chart_package_path
+  query_sizing       = try(var.query_sizing[each.key], null)
+  storage_contract   = local.stage_storage_contracts[each.key]
+  catalog_contract   = local.stage_catalog_contracts[each.key]
+  # The module takes maps because AWS and Azure still serve every stage from
+  # one coordinator; here each names only its own stage.
+  stage_catalog_contracts = { (each.key) = local.stage_catalog_contracts[each.key] }
+  # Trino has no authentication of its own (ADR 0019 D9): the UI signs
+  # in as a fixed user and the perimeter (or no access) gates its route.
+  web_ui_fixed_user = "olf-web"
 
   depends_on = [
     module.polaris,
@@ -463,8 +468,8 @@ module "openmetadata" {
 }
 
 locals {
-  # Only with an issuer deployed (spec.identity); without one OpenMetadata keeps its basic login, so the bootstrap
-  # mints no automation bot and GitHub role sync cannot run.
+  # Only with an issuer deployed (spec.identity); without one OpenMetadata keeps its basic login and GitHub role
+  # sync does not run.
   openmetadata_oidc = !local.identity_deployed ? null : {
     issuer_url   = local.identity_oidc.issuer_url
     scope        = local.identity_scope
@@ -490,17 +495,16 @@ module "superset" {
   postgresql_contract = local.stage_metadata_database_contracts[each.key]
   public_admin        = local.public_admin
   oidc = !local.identity_deployed ? null : {
-    issuer_url   = local.identity_oidc.issuer_url
-    role_claim   = local.identity_oidc.role_claim
-    role_mapping = local.identity_oidc.role_mapping
-    grants       = local.identity_roles.grants.reporting
-    sign_out_url = local.sign_out_url
-    scope        = local.identity_scope
-    client_id    = local.identity_oidc.clients.superset.client_id
-    secret_ref   = local.identity_oidc.clients.superset.secret_ref
-    # Let's Encrypt chains to a public root, so there is no CA to append.
-    ca_configmap_name = null
-    secret_namespace  = kubernetes_namespace_v1.shared.metadata[0].name
+    issuer_url       = local.identity_oidc.issuer_url
+    role_claim       = local.identity_oidc.role_claim
+    role_mapping     = local.identity_oidc.role_mapping
+    grants           = local.identity_roles.grants.reporting
+    sign_out_url     = local.sign_out_url
+    scope            = local.identity_scope
+    client_id        = local.identity_oidc.clients.superset.client_id
+    secret_ref       = local.identity_oidc.clients.superset.secret_ref
+    secret_namespace = kubernetes_namespace_v1.shared.metadata[0].name
+    internal_url     = local.identity_oidc.internal_url
 
     database_redirect_uri = "${local.route_scheme}://superset-${each.key}.${local.base_domain}/api/v1/database/oauth2/"
     people_catalog        = "lakehouse_${each.key}"
@@ -534,6 +538,9 @@ module "dagster" {
     enabled = local.governance_enabled && each.value.governance
   })
   query_contract = merge(local.query_contract, {
+    # The stage's own coordinator, in the stage namespace.
+    service_namespace          = local.stage_namespaces[each.key]
+    endpoint                   = local.stage_query_endpoints[each.key]
     catalog_name               = local.stage_catalog_contracts[each.key].catalog_name
     runtime_identity_principal = local.stage_service_accounts[each.key]
   })
@@ -543,8 +550,7 @@ module "dagster" {
   artifact_base_uri     = "${local.artifact_base_uri}/activations/${each.key}"
   log_base_uri          = "${local.artifact_base_uri}/activations/${each.key}/logs"
   run_artifact_base_uri = "${local.artifact_base_uri}/activations/${each.key}/run-artifacts"
-  # Every stage's runs are clients of the one shared Trino, so each queue follows its size.
-  max_concurrent_runs = try(var.query_sizing.max_concurrent_runs, null)
+  max_concurrent_runs   = try(var.query_sizing[each.key].max_concurrent_runs, null)
   # `small` passes nothing, so the module keeps its defaults and choosing it changes nothing on a running stack.
   max_run_seconds   = local.job_sizing == null ? null : local.job_sizing.max_run_seconds
   floe_job_sizing   = local.job_sizing == null ? null : local.job_sizing.floe_job
@@ -638,8 +644,7 @@ module "metrics" {
   retention_size   = local.metrics_size.retention_size
   stage_namespaces = { for name, namespace in kubernetes_namespace_v1.stage : name => namespace.metadata[0].name }
   # From the namespace resource, so kube-state-metrics' Role is created after it.
-  platform_namespaces = [kubernetes_namespace_v1.log_collector.metadata[0].name]
-  # One Trino serves every stage here, so it is one platform-scoped target, not any one stage's.
+  platform_namespaces  = [kubernetes_namespace_v1.log_collector.metadata[0].name]
   trino_targets        = local.trino_scrape_targets
   object_store_targets = {}
   bucket_stages = merge(

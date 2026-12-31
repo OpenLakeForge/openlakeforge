@@ -13,6 +13,7 @@ under test.
 from __future__ import annotations
 
 import json
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,6 +25,7 @@ from typer.testing import CliRunner
 from olf.cli import app
 from olf.common.deployment.context import DeploymentContext
 from olf.common.profile import StageName
+from olf.common.tooling.process import ProcessRunner
 from olf.infra.commands import project as project_cmd
 from olf.infra.project_activation import ProjectActivation
 
@@ -229,3 +231,55 @@ def test_status_fails_cleanly_on_an_unreadable_contract(stage, monkeypatch: pyte
     assert result.exit_code == 1, result.output
     assert isinstance(result.exception, SystemExit)
     assert "/gone.json" in result.output
+
+
+def test_status_keeps_terraform_output_off_stdout_under_json(stage, monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = project_cmd._profile_provider(None)
+
+    def _provider_after_init(*_a, **_k):
+        # How olf runs a streamed Terraform command: a child process whose output is teed to the terminal.
+        ProcessRunner().run([sys.executable, "-c", "print('Initializing the backend...')"], stream_output=True)
+        return provider
+
+    monkeypatch.setattr(project_cmd, "_profile_provider", _provider_after_init)
+
+    result = runner.invoke(app, ["infra", "project", "status", "-f", "openlakeforge.yaml", "--stage", "dev", "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["stages"][0]["state"] == "active"
+    assert "Initializing the backend..." in result.stderr
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["build", "--project", ".", "--image", _IMAGE],
+        ["revision", "inspect", "--revision", _DIGEST],
+    ],
+    ids=["build", "inspect"],
+)
+def test_manifest_commands_keep_store_output_off_stdout_under_json(
+    monkeypatch: pytest.MonkeyPatch, args: list[str]
+) -> None:
+    from olf.infra import project_revision
+    from olf.infra.deployment import revision_build
+
+    manifest = SimpleNamespace(to_json=lambda: "{}", revision=_DIGEST)
+
+    @contextmanager
+    def _store(*_a, **_k):
+        print("Initializing the backend...")
+        yield object()
+
+    def _publish(*_a, open_store, **_k):
+        with open_store(Path(".")):
+            return manifest
+
+    monkeypatch.setattr(project_cmd, "_build_store_for_project", _store)
+    monkeypatch.setattr(revision_build, "publish_project_revision", _publish)
+    monkeypatch.setattr(project_revision, "inspect", lambda *_a: manifest)
+
+    result = runner.invoke(app, ["infra", "project", *args, "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {}

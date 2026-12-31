@@ -44,7 +44,9 @@ DEV+PROD deployment both pass on a GitHub-hosted runner with 4 vCPUs and 16 GB
 of memory. The Slim smoke deploy adds about 33 GB to the runner's disk:
 built images, the kind nodes and the `olf` toolchain. With Full and two stages
 running, the host used about 9 GB of memory. What a Slim stage uses, idle and working, is in
-[Memory of a Slim stage](../reference/deployment-profile.md#memory-of-a-slim-stage-with-and-without-trino).
+[Memory of a Slim stage](../reference/deployment-profile.md#memory-of-a-slim-stage-with-and-without-trino),
+and what each Full workload requests in
+[Requests against measured use](../reference/deployment-profile.md#requests-against-measured-use).
 Most of the disk is container
 images, not data: the kind nodes pull the catalog images themselves, so each
 worker keeps its images once unpacked (16 GB) next to 1.4 GB of compressed

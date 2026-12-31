@@ -1,5 +1,5 @@
 # ADR 0017: the same default-deny policies as the local root, from release/network-flows.yaml, with the rows for the
-# in-cluster SeaweedFS rewritten for the managed object store and for the one shared Trino.
+# in-cluster SeaweedFS rewritten for the managed object store.
 
 # F20: the policy sees the post-DNAT endpoint address, and whether it also sees the Service address depends on the
 # CNI, so both are allowed.
@@ -51,34 +51,19 @@ locals {
     { for name in ["openmetadata", "opensearch"] : name => local.governance_enabled },
   )
 
-  # The one Trino of the shared namespace, which the flow file models as a coordinator in each stage namespace. It is a
-  # workload here, so only the rows below reach it.
-  trino_pods     = { "app.kubernetes.io/name" = "trino", "app.kubernetes.io/component" = "coordinator" }
-  trino_flow_ids = ["F11", "F36", "F48"]
-
-  # The OpenMetadata workflow Jobs (_ingestion.py, _profiler.py) label their Job and CronJob pods with their job name.
-  om_workflow_jobs = ["openmetadata-trino-ingestion", "openmetadata-trino-profiler"]
-
   # The managed store is outside the cluster: rows that reach SeaweedFS become egress on 443, and the rows between its
   # own pods go. Rows are matched by position, since a flow id can name several rows.
   seaweedfs_name  = local.network_flows.workloads.seaweedfs["app.kubernetes.io/name"]
   flow_to_store   = [for f in local.network_flows.flows : try(f.to.pods["app.kubernetes.io/name"], "") == local.seaweedfs_name]
   flow_from_store = [for f in local.network_flows.flows : anytrue([for s in flatten([f.from]) : try(s.pods["app.kubernetes.io/name"], "") == local.seaweedfs_name])]
   base_flows = concat(
-    [for i, f in local.network_flows.flows : f if !local.flow_to_store[i] && !local.flow_from_store[i] && !contains(local.trino_flow_ids, f.id)],
-    [for f in local.network_flows.flows : merge(f, { to = { scope = "shared", pods = local.trino_pods } }) if contains(local.trino_flow_ids, f.id)],
+    [for i, f in local.network_flows.flows : f if !local.flow_to_store[i] && !local.flow_from_store[i]],
     # Egress to any address on 443 for the store, because its public addresses move; upgrade to
     # object_store CIDRs if the provider publishes stable ranges. F49 scrapes SeaweedFS, which a managed store lacks.
     [for i, f in local.network_flows.flows : merge(f, { to = { scope = "any" }, ports = [443] }) if local.flow_to_store[i] && !local.flow_from_store[i] && f.id != "F49"],
   )
 
   profile_flows = concat(
-    [
-      # F10 and F8 for the shared Trino: stages reach it, and it reaches Polaris and the store.
-      { id = "F10", from = { scope = "stage" }, to = { scope = "shared", pods = local.trino_pods }, ports = [8080], tag = "T" },
-      { id = "F8", from = { scope = "shared", pods = local.trino_pods }, to = { scope = "shared", pods = local.network_flows.workloads.polaris }, ports = [8181], tag = "T" },
-      { id = "F8", from = { scope = "shared", pods = local.trino_pods }, to = { scope = "any" }, ports = [443], tag = "T" },
-    ],
     # F54: HTTP-01 needs Let's Encrypt, the self-check through the public address (or Traefik, if the CNI translates
     # it first), and Traefik's own call to the solver pod. DNS-01 needs Let's Encrypt and Cloudflare's API (443) and
     # the public resolvers its self-check queries (53), and no call to Traefik or a solver pod.
@@ -92,14 +77,6 @@ locals {
         { id = "F54", from = { scope = "shared", pods = local.network_flows.workloads.traefik }, to = { scope = "shared", pods = { "acme.cert-manager.io/http01-solver" = "true" } }, ports = [8089], tag = "T" },
       ] : row if var.access_acme_dns01 == null],
     ) : row if length(module.cert_manager) > 0],
-    # F9, F10, F12 for the OpenMetadata ingestion and profiler Jobs: they run in Trino's namespace, the shared
-    # one here, not beside a stage's coordinator as the flow file assumes, and mint a Polaris token, query Trino and
-    # write to OpenMetadata.
-    flatten([for job in local.om_workflow_jobs : [
-      { id = "F9", from = { scope = "shared", pods = { "openlakeforge.io/job" = job } }, to = { scope = "shared", pods = local.network_flows.workloads.polaris }, ports = [8181], tag = "T" },
-      { id = "F10", from = { scope = "shared", pods = { "openlakeforge.io/job" = job } }, to = { scope = "shared", pods = local.trino_pods }, ports = [8080], tag = "T" },
-      { id = "F12", from = { scope = "shared", pods = { "openlakeforge.io/job" = job } }, to = { scope = "shared", pods = local.network_flows.workloads.openmetadata }, ports = [8585], tag = "T" },
-    ] if local.governance_enabled]),
     # F55: no CoreDNS rewrite here (access.tf), so OpenMetadata's calls to the issuer's public URL leave through the
     # LoadBalancer address, not through F4's Traefik rows.
     [for row in [
@@ -142,10 +119,7 @@ module "network_policy" {
   shared_namespace        = kubernetes_namespace_v1.shared.metadata[0].name
   log_collector_namespace = kubernetes_namespace_v1.log_collector.metadata[0].name
   flows                   = local.policy_flows
-  workloads = merge(
-    { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) },
-    { trino = local.trino_pods },
-  )
+  workloads               = { for name, labels in local.network_flows.workloads : name => labels if lookup(local.workload_deployed, name, true) }
   # Node IPs are read at apply; an autoscaled node needs a re-apply before F21/F47 reach it.
   node_cidrs = [
     for node in data.kubernetes_nodes.all.nodes : "${one([for a in node.status[0].addresses : a.address if a.type == "InternalIP"])}/32"

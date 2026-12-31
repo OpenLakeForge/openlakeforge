@@ -44,8 +44,8 @@ dagsterWebserver:
     port: 80
   resources:
     requests:
-      cpu: 250m
-      memory: 512Mi
+      cpu: 100m
+      memory: 256Mi
     limits:
       memory: 1Gi
 
@@ -81,8 +81,8 @@ dagsterDaemon:
     tag: "1.13.31@sha256:30b8078e9a1a100b5c02e842154c5a3d43e2181452a1578004f77e8ca16a6758"
   resources:
     requests:
-      cpu: 250m
-      memory: 512Mi
+      cpu: 100m
+      memory: 256Mi
     limits:
       memory: 1Gi
   # Pod Security restricted (#1727). The upstream image sets no USER (root) and its DAGSTER_HOME is root-owned,

@@ -255,7 +255,7 @@ run "portal_image_must_be_pinned_by_digest" {
   expect_failures = [var.portal_image]
 }
 
-run "the_e2e_edge_is_reached_from_the_f4_stage_pods_only" {
+run "no_stage_pod_is_sent_to_the_e2e_edge" {
   command = plan
 
   variables {
@@ -265,13 +265,16 @@ run "the_e2e_edge_is_reached_from_the_f4_stage_pods_only" {
   }
 
   assert {
-    condition     = one([for f in local.policy_flows : f.from if f.id == "F-edge-stage"]) == { scope = "stage", pods = { app = "superset" } }
-    error_message = "the edge forwards to the Dex route too, so a stage reaches it from F4's pods only, never namespace-wide"
+    condition = !anytrue([
+      for f in local.policy_flows : anytrue([for s in flatten([f.from]) : s.scope == "stage"])
+      if try(f.to.pods, {}) == local.test_edge_pods || try(f.to.pods["app.kubernetes.io/name"], "") == "traefik"
+    ])
+    error_message = "the edge and the ingress forward to the Dex route too, and no stage pod calls a public route"
   }
 
   assert {
-    condition     = alltrue([for stage in ["dev", "prod"] : anytrue([for key in keys(module.network_policy.stage_pod_policy_names) : startswith(key, "${stage}/f4-")])])
-    error_message = "F4 renders as a pod-narrowed policy in every stage"
+    condition     = alltrue([for stage in ["dev", "prod"] : anytrue([for key in keys(module.network_policy.stage_pod_policy_names) : startswith(key, "${stage}/f31-")])])
+    error_message = "F31 renders as a pod-narrowed policy in every stage: Superset's web pods reach Dex's Service"
   }
 }
 
@@ -943,16 +946,13 @@ run "onprem_callers_of_the_issuer_reach_its_public_address" {
 
   assert {
     condition = one([for f in local.policy_flows : f if f.id == "F55"]) == {
-      id = "F55"
-      from = [
-        { scope = "stage", pods = { app = "superset" } },
-        { scope = "shared", pods = { "app.kubernetes.io/name" = "openmetadata", "app.kubernetes.io/instance" = "openmetadata" } },
-      ]
+      id    = "F55"
+      from  = { scope = "shared", pods = { "app.kubernetes.io/name" = "openmetadata", "app.kubernetes.io/instance" = "openmetadata" } }
       to    = { scope = "any" }
       ports = [443]
       tag   = "T"
     }
-    error_message = "OpenMetadata and Superset's web pods reach the issuer's public address, and no other pod does"
+    error_message = "OpenMetadata reaches the issuer's public address, and no other pod does"
   }
 }
 

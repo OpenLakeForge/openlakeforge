@@ -33,7 +33,7 @@ everything else is dropped before it is stored.
 | kubelet resource metrics | HTTPS to each node's port 10250, path `/metrics/resource`, discovered with `kubernetes_sd_configs` role `node`, the ServiceAccount token as bearer. Authorized as `nodes/metrics`; `nodes/proxy`, which the kubelet treats as exec, is never granted | `container_cpu_usage_seconds_total`, `container_memory_working_set_bytes`, `node_cpu_usage_seconds_total`, `node_memory_working_set_bytes` |
 | kubelet volume stats | Same target, path `/metrics` | `kubelet_volume_stats_capacity_bytes`, `kubelet_volume_stats_used_bytes`. Whether kind's local-path volumes report them is not verified; if they do not, PVC usage is unsupported on local |
 | kube-state-metrics | A Deployment in `olf-system` with `--namespaces` limited to the OLF namespaces, `--resources` to `pods`, `deployments`, `statefulsets` and `daemonsets`, `--metric-allowlist` and `--metric-labels-allowlist=pods=[app.kubernetes.io/name,app.kubernetes.io/component,dagster/run-id,dagster/op]`; Roles, no ClusterRole; port 8080 | `kube_pod_container_status_restarts_total`, `kube_pod_status_ready`, `kube_pod_labels`, `kube_pod_created`, `kube_pod_container_resource_requests`, `kube_pod_container_resource_limits`, `kube_deployment_status_replicas_available`, `kube_statefulset_status_replicas_ready`, `kube_daemonset_status_number_ready` |
-| Trino | Each stage's coordinator Service, port 8080 (a managed cloud runs one shared coordinator, scraped as a `platform` target and read under `/api/v1/platform/metrics/`; a stage read of it says so), `/metrics` (OpenMetrics), static targets rendered from the stage map, basic-auth user `olf-metrics` with no password. `openmetrics.jmx-object-names` adds the memory bean to the default series (`modules/query/trino/config.tf`). Workers are not scraped | `trino_execution_name_QueryManager_RunningQueries`, `..._QueuedQueries`, `..._FailedQueries`, `..._CompletedQueries` (no `_TotalCount` suffix), `JMX_java_lang_TYPE_Memory_ATTRIBUTE_HeapMemoryUsage_used` |
+| Trino | Each stage's coordinator Service, port 8080, `/metrics` (OpenMetrics), static targets rendered from the stage map, basic-auth user `olf-metrics` with no password. `openmetrics.jmx-object-names` adds the memory bean to the default series (`modules/query/trino/config.tf`). Workers are not scraped | `trino_execution_name_QueryManager_RunningQueries`, `..._QueuedQueries`, `..._FailedQueries`, `..._CompletedQueries` (no `_TotalCount` suffix), `JMX_java_lang_TYPE_Memory_ATTRIBUTE_HeapMemoryUsage_used` |
 | SeaweedFS | The master, volume, filer and S3 Services' `metrics` port 9327, static targets. `global.seaweedfs.monitoring.enabled` stays `false`: its ServiceMonitors need the operator's CRDs | `SeaweedFS_volumeServer_resource{name,type}`, `SeaweedFS_volumeServer_total_disk_size`, `SeaweedFS_s3_bucket_size_bytes{bucket}`, `SeaweedFS_s3_request_total{type,code,bucket}` |
 | Prometheus itself | `localhost:9090` | `up` of every job, `prometheus_tsdb_head_series`, `prometheus_tsdb_storage_blocks_bytes`, `prometheus_target_scrapes_exceeded_sample_limit_total` |
 
@@ -73,7 +73,7 @@ stage's buckets to its stage and the ops bucket to `platform`.
 | `stage` | `dev`, `uat`, `prod`, `platform` | Four |
 | `component` | the pod's `app.kubernetes.io/name`, joined from `kube_pod_labels`; `unlabelled` when absent | The workloads of the pod census, about twenty |
 | `service` | the object-store process (`master`, `volume`, `filer`, `s3`) or `trino` | Five |
-| `domain` | `openlakeforge.io/domain` | Reserved: no workload sets it yet ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)) |
+| `domain` | `openlakeforge.io/domain` | Reserved: no series carries it. Product run pods have the label ([ADR 0022](../adr/0022-pod-log-collection-and-archive-format.md)), but no scrape or recording rule reads it |
 
 The Dagster series take `job` and, on `pipeline_runs`, the run's `status` from
 the run storage; both are bounded by the stage's jobs and four statuses. The
@@ -172,7 +172,7 @@ A step without a sample is `null`, never `0`. `complete` is `false` only for a
 Dagster series whose read reached its cap, with `covered_from` set; a
 Prometheus series is always complete within retention. `state` is one of:
 
-- `available`: one of the series' scrape targets (the stage's own, for Trino; the platform's, for the shared coordinator)
+- `available`: one of the series' scrape targets (the stage's own, for Trino)
   is up, from one `up` query; for a Dagster series, the stage's Dagster answers.
 - `unavailable`, with no `lines`: Prometheus does not answer, holds no sample
   of the series in the range, or every target behind it has `up == 0` for the
@@ -256,13 +256,14 @@ perimeter checks do, so they run on the conformance profile
 
 ## Footprint
 
-The workloads start with proposed requests and limits (#21), set in
-`infra/terraform/modules/observability/metrics/`:
+The workloads' requests and limits are set in
+`infra/terraform/modules/observability/metrics/`. The requests follow the
+[24-hour measurement](#measured-over-24-hours) of `small`:
 
 | Workload | CPU request / limit | Memory request / limit |
 | --- | --- | --- |
-| Prometheus | 100m / 500m | 256Mi / 768Mi |
-| kube-state-metrics | 10m / 100m | 32Mi / 128Mi |
+| Prometheus | 25m / 500m | 160Mi / 768Mi |
+| kube-state-metrics | 10m / 100m | 64Mi / 128Mi |
 
 The volume per `spec.storage.size` is the `metrics` row of
 `release/storage-sizes.yaml`, with `retention.size` at 75% of the volume
@@ -305,10 +306,10 @@ tenth of the 10,000 budget. Neither workload restarted or was OOM-killed. The
 volume grew about 8 MiB a day, so the default 7 days of history holds about
 60 MiB, 2% of `small`'s 3GB `retention.size`.
 
-Against the requests above, Prometheus uses about 5% of its CPU request and
-under half of its memory request. kube-state-metrics stays under its limit but
-above its 32Mi memory request. The requests and limits are not changed here:
-resizing them is ADR 0024's D9 revisit.
+The run requested 100m and 256Mi for Prometheus and 32Mi of memory for
+kube-state-metrics, below the latter's peak. The requests above replace those
+values. The limits, the volumes, `retention.size` and `retention_days` did not
+change.
 
 `medium` and `large` were not run. They scrape the same targets with the same
 relabelling, so their series, CPU and memory follow the number of pods and

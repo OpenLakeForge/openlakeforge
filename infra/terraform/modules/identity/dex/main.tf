@@ -285,7 +285,7 @@ resource "kubernetes_deployment_v1" "dex" {
 
           resources {
             requests = {
-              cpu    = "50m"
+              cpu    = "10m"
               memory = "64Mi"
             }
             limits = {
