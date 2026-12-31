@@ -164,7 +164,7 @@ def deploy_openmetadata_metadata(
             run_trino_ingestion(source, namespace=namespace, service=cfg.catalog_service)
             client = route.client(om.OpenMetadataClient, token=token)
             if seed_demo_owners:
-                if not client.token:  # no SSO, so no automation bot: the deployer logs in only after this
+                if not client.token:  # no automation bot Secret yet: the deployer logs in only after this
                     client.login(cfg.admin_email, cfg.admin_password)
                 from olf.infra.openmetadata._demo_seed import seed_demo_owners as seed
 
@@ -356,7 +356,7 @@ def openmetadata_bootstrap(
     ),
     om_url: str = typer.Option("", "--om-url", help="OpenMetadata URL; default is a port-forward to the service."),
     sso: bool = typer.Option(
-        False, "--sso", help="Also create the admin automation bot and the read-only signup baseline SSO needs."
+        False, "--sso", help="Also restrict what a new sign-in may do and repair sign-in emails, as SSO needs."
     ),
     catalog_service: str = typer.Option(
         "", "--catalog-service", help="Also seed OpenLineage, this lakehouse database service and its databases."

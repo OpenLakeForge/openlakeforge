@@ -64,7 +64,7 @@ class MetadataReconciler:
         self._string_type_id = ""
 
     def login(self) -> None:
-        if self.client.token:  # the automation bot's, set by the caller (SSO: basic login is off)
+        if self.client.token:  # the automation bot's, set by the caller
             return
         self.client.login(self.config.admin_email, self.config.admin_password)
 
