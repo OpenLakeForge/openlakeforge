@@ -15,21 +15,6 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
-## [Unreleased]
-
-### Fixed
-
-- `olf logs --product` now finds lines. No pod was labelled with its domain and product, so the filter matched
-  nothing. The run pod and step pods of a product job now are; Floe Job pods and lines already archived are not
-  (#1411).
-
-### Migration notes
-
-- A domain name or product id over 63 characters, or ending in `_`, is now refused, because it cannot be a pod
-  label. Rename such a domain or product before you upgrade, along with its folder (`silver/<domain>/` or
-  `gold/models/<product>/`) and every reference to it. The new name changes its schema (`<domain>_silver` or
-  `<product>_gold`) and, for a product, its Dagster job (`<product>_pipeline`).
-
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in
