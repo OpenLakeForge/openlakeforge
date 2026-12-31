@@ -50,7 +50,9 @@ def graphql_over(route: access.Route) -> Callable[[str, Mapping[str, Any] | None
     session = route.session()
 
     def post(query: str, variables: Mapping[str, Any] | None) -> requests.Response:
-        return session.post(
+        # A mutation is never replayed, so it does not go out on a pooled connection the webserver may be closing.
+        sender = session if _is_query(query) else route.session()
+        return sender.post(
             f"{route.url}/graphql",
             json={"query": query, "variables": variables or {}},
             headers={"Accept": "application/json"},
