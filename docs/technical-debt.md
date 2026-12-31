@@ -75,7 +75,7 @@ asset as `stale` so that a person can delete it
 | OVHcloud's log expiry rules are not yet proven on a live stack, and no store but the AWS one expires v1 objects (`k8s/`) | The ops bucket grows without limit there. On SeaweedFS `retention_days` is a path TTL and reaches new objects only | Read OVHcloud's rules back on its next live deployment; one cleanup of the v1 objects |
 | Secrets are Kubernetes Secrets with generated values, with no external backend or rotation | A leaked key stays valid until someone replaces it | An external secret backend and rotation (#1857) |
 | No log search tool and no tracing | Logs are in the archive and readable through the platform API | A log query service behind the observability contract |
-| The metrics footprint is measured on `small` only | Requests and limits for `medium` and `large` are estimates, and the Slim baseline was taken at rest ([measurements](reference/metrics.md#measured-over-24-hours)) | A 24-hour run of `medium` and `large` on hardware that holds them and a 24-hour Slim baseline, then the resize in ADR 0024 D9 |
+| The metrics footprint is measured on `small` only | Requests and limits for `medium` and `large` are estimates, and the Slim baseline was taken at rest ([measurements](reference/metrics.md#measured-over-24-hours)) | A 24-hour run of `medium` and `large` on hardware that holds them and a 24-hour Slim baseline, then resize the requests if they show a need |
 | The deprecated single-DEV artifacts path remains † | A legacy deployment can differ from its recorded activation. | Remove the path when no supported upgrade needs it |
 | SeaweedFS's Filer and Master UIs have no sign-in | Reachable by port-forward on `local` only | Keep them local, or put them behind the perimeter |
 

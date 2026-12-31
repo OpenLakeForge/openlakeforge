@@ -256,13 +256,14 @@ perimeter checks do, so they run on the conformance profile
 
 ## Footprint
 
-The workloads start with proposed requests and limits (#21), set in
-`infra/terraform/modules/observability/metrics/`:
+The workloads' requests and limits are set in
+`infra/terraform/modules/observability/metrics/`. The requests follow the
+[24-hour measurement](#measured-over-24-hours) of `small`:
 
 | Workload | CPU request / limit | Memory request / limit |
 | --- | --- | --- |
-| Prometheus | 100m / 500m | 256Mi / 768Mi |
-| kube-state-metrics | 10m / 100m | 32Mi / 128Mi |
+| Prometheus | 25m / 500m | 160Mi / 768Mi |
+| kube-state-metrics | 10m / 100m | 64Mi / 128Mi |
 
 The volume per `spec.storage.size` is the `metrics` row of
 `release/storage-sizes.yaml`, with `retention.size` at 75% of the volume
@@ -305,10 +306,10 @@ tenth of the 10,000 budget. Neither workload restarted or was OOM-killed. The
 volume grew about 8 MiB a day, so the default 7 days of history holds about
 60 MiB, 2% of `small`'s 3GB `retention.size`.
 
-Against the requests above, Prometheus uses about 5% of its CPU request and
-under half of its memory request. kube-state-metrics stays under its limit but
-above its 32Mi memory request. The requests and limits are not changed here:
-resizing them is ADR 0024's D9 revisit.
+The run requested 100m and 256Mi for Prometheus and 32Mi of memory for
+kube-state-metrics, below the latter's peak. The requests above replace those
+values. The limits, the volumes, `retention.size` and `retention_days` did not
+change.
 
 `medium` and `large` were not run. They scrape the same targets with the same
 relabelling, so their series, CPU and memory follow the number of pods and

@@ -276,11 +276,12 @@ resource "kubernetes_deployment_v1" "prometheus" {
             period_seconds        = 30
           }
 
-          # ADR 0024's proposed starting values; slice M-f measures and replaces them.
+          # Requests cover the 24 h peaks on `small` (11m CPU, 125 MiB); the limits
+          # leave room for queries, compaction and series up to the budget.
           resources {
             requests = {
-              cpu    = "100m"
-              memory = "256Mi"
+              cpu    = "25m"
+              memory = "160Mi"
             }
             limits = {
               cpu    = "500m"
