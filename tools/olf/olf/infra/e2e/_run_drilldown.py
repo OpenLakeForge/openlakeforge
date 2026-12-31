@@ -213,7 +213,9 @@ def product_log_problems(
         }
         if get(f"/api/v1/stages/{stage}/logs?{urllib.parse.urlencode(query)}").get("lines"):
             return []
-    return [f"filtering by product {product!r} returns no line of the run"]
+    fields = ("pod", "component", "domain", "product", "missing")
+    carried = sorted({", ".join(f"{name}={line.get(name)}" for name in fields) for line in read.lines})
+    return [f"filtering by product {product!r} returns no line of the run; its lines carry: {'; '.join(carried)}"]
 
 
 def evidence(
