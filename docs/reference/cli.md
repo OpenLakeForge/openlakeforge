@@ -409,3 +409,5 @@ A source checkout runs the same commands through
 `uv run --project tools/olf --locked olf`. Commands that only make sense there,
 such as `olf check all`, `olf infra smoke run` and `olf release`, are described in
 [AGENTS.md](../../AGENTS.md) and [tools/olf/README.md](../../tools/olf/README.md).
+`olf release prepare <version>` makes the edits of a release-preparation pull
+request; see [Releasing](../release/releasing.md).

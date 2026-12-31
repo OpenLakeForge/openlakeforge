@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from olf.common.release import _readiness
-from olf.common.release._manifest import load_catalog
+from olf.common.release._manifest import catalog_version, load_catalog
 from olf.common.release._stamp import stamp_superset_image
 
 ROOT = Path(__file__).parents[4]
@@ -665,7 +665,8 @@ def test_check_actions_flags_unused_catalog_entry(tmp_path: Path) -> None:
 
 
 def test_run_release_check_passes_on_real_repo_catalog() -> None:
-    report = _readiness.run_release_check(ROOT, tag="v0.9.0")
+    version = catalog_version(load_catalog(ROOT / "release/component-catalog.yaml"))
+    report = _readiness.run_release_check(ROOT, tag=f"v{version}")
     assert report.ok, report.render()
 
 
@@ -685,23 +686,6 @@ def test_run_release_check_without_tag_only_validates_catalog_shape() -> None:
 def test_version_check_without_tag_validates_alpha_or_beta(version: str, ok: bool) -> None:
     result = _readiness._check_version_matches_tag({"distribution": {"version": version}}, None)
     assert result.ok is ok, result.detail
-
-
-def test_check_python_package_versions_expects_pep440_beta(tmp_path: Path) -> None:
-    for directory, name in {
-        "tools/olf": "openlakeforge",
-        "packages/core": "openlakeforge-core",
-        "packages/lakehouse-services": "openlakeforge-lakehouse-services",
-        "packages/runtime": "openlakeforge-runtime",
-        "images/project-code": "openlakeforge-project-code",
-    }.items():
-        (tmp_path / directory).mkdir(parents=True)
-        (tmp_path / directory / "pyproject.toml").write_text(f'[project]\nname = "{name}"\nversion = "0.7.0b1"\n')
-
-    result = _readiness._check_python_package_versions(tmp_path, {"distribution": {"version": "0.7.0-beta.1"}})
-
-    assert result.ok, result.detail
-    assert result.detail == "0.7.0b1"
 
 
 def test_release_workflow_disables_redundant_matrix_sbom_uploads() -> None:
@@ -776,33 +760,6 @@ def test_release_cli_exposes_bundle_building_without_a_shell_wrapper() -> None:
 
     assert result.exit_code == 0
     assert "build-bundle" in result.output
-
-
-def test_check_python_package_versions_passes_on_real_repo() -> None:
-    catalog = load_catalog(ROOT / "release/component-catalog.yaml")
-    result = _readiness._check_python_package_versions(ROOT, catalog)
-    assert result.ok, result.detail
-
-
-def test_check_python_package_versions_names_every_drifted_distribution(tmp_path: Path) -> None:
-    published = {
-        "tools/olf": ("openlakeforge", "0.5.0a1"),
-        "packages/core": ("openlakeforge-core", "0.5.0a1"),
-        "packages/lakehouse-services": ("openlakeforge-lakehouse-services", "0.4.0a1"),
-        "packages/runtime": ("openlakeforge-runtime", "0.5.0a1"),
-        "images/project-code": ("openlakeforge-project-code", "0.3.0"),
-    }
-    for directory, (name, version) in published.items():
-        (tmp_path / directory).mkdir(parents=True)
-        (tmp_path / directory / "pyproject.toml").write_text(f'[project]\nname = "{name}"\nversion = "{version}"\n')
-
-    result = _readiness._check_python_package_versions(tmp_path, {"distribution": {"version": "0.5.0-alpha.1"}})
-
-    assert not result.ok
-    assert result.detail == (
-        "packages/lakehouse-services/pyproject.toml version '0.4.0a1', expected '0.5.0a1'; "
-        "images/project-code/pyproject.toml version '0.3.0', expected '0.5.0a1'"
-    )
 
 
 _FLOE_CATALOG = {"components": {"floe": {"floe-python": "0.9.0", "dagster-floe": "0.5.0"}}}

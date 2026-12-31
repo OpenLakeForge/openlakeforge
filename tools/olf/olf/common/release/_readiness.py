@@ -17,7 +17,7 @@ from typing import Any
 
 import yaml
 
-from olf.common.distribution import RELEASE_VERSION_PATTERN, release_to_pep440
+from olf.common.distribution import RELEASE_VERSION_PATTERN
 from olf.common.release._compatibility import (
     _check_compatibility_matrix_up_to_date,
     _check_provider_using_terraform_roots_have_lockfiles,
@@ -34,6 +34,7 @@ from olf.common.release._manifest import (
     load_catalog,
     tag_for_version,
 )
+from olf.common.release._version_places import version_problems
 
 _IMAGE_TAG_DIGEST_PATTERN = re.compile(r"@sha256:[0-9a-f]{64}$")
 
@@ -59,30 +60,16 @@ _TOOLCHAIN_PLATFORMS = ("darwin-amd64", "darwin-arm64", "linux-amd64", "linux-ar
 _CHART_SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
-def _check_python_package_versions(repo_root: Path, catalog: dict[str, Any]) -> CheckResult:
-    """The published distributions, the project-code image and the catalog release are one version contract."""
-    expected = release_to_pep440(catalog_version(catalog))
-    paths = {
-        "openlakeforge": repo_root / "tools/olf/pyproject.toml",
-        "openlakeforge-core": repo_root / "packages/core/pyproject.toml",
-        "openlakeforge-lakehouse-services": repo_root / "packages/lakehouse-services/pyproject.toml",
-        "openlakeforge-runtime": repo_root / "packages/runtime/pyproject.toml",
-        "openlakeforge-project-code": repo_root / "images/project-code/pyproject.toml",
-    }
-    problems: list[str] = []
-    for name, path in paths.items():
-        try:
-            project = tomllib.loads(path.read_text(encoding="utf-8"))["project"]
-        except (KeyError, OSError, tomllib.TOMLDecodeError) as exc:
-            problems.append(f"{path.relative_to(repo_root)} is unreadable: {exc}")
-            continue
-        if project.get("name") != name:
-            problems.append(f"{path.relative_to(repo_root)} names {project.get('name')!r}, expected {name!r}")
-        if project.get("version") != expected:
-            problems.append(f"{path.relative_to(repo_root)} version {project.get('version')!r}, expected {expected!r}")
+def _check_release_version(repo_root: Path, catalog: dict[str, Any]) -> CheckResult:
+    """Packages, pins, lockfiles, install docs and changelog are one version contract with the catalog."""
+    version = catalog_version(catalog)
+    problems = version_problems(repo_root, version)
+    changelog = repo_root / "CHANGELOG.md"
+    if not changelog.is_file() or f"\n## [{version}] - " not in changelog.read_text(encoding="utf-8"):
+        problems.append(f"CHANGELOG.md has no '## [{version}] - <date>' entry")
     if problems:
-        return CheckResult("Python package versions match catalog", False, "; ".join(problems))
-    return CheckResult("Python package versions match catalog", True, expected)
+        return CheckResult("release version matches the catalog everywhere", False, "; ".join(problems))
+    return CheckResult("release version matches the catalog everywhere", True, version)
 
 
 def _check_runtime_contract(catalog: dict[str, Any]) -> CheckResult:
@@ -779,7 +766,7 @@ def run_release_check(
 
     report = ReleaseCheckReport()
     report.results.append(_check_version_matches_tag(catalog, tag))
-    report.results.append(_check_python_package_versions(root, catalog))
+    report.results.append(_check_release_version(root, catalog))
     report.results.append(_check_floe_pins(root, catalog))
     report.results.append(_check_runtime_contract(catalog))
     report.results.append(_check_images_digest_pinned(catalog))
