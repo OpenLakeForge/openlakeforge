@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -491,6 +493,31 @@ def test_e2e_run_onprem_uses_the_profile_context_never_a_kind_one(
 
     assert result.exit_code == 0, result.output
     assert calls[0]["kube_context"] == "k3d-olf-onprem"
+
+
+@pytest.mark.parametrize(("provider", "accepted"), [("onprem", True), ("aws", False)])
+def test_durability_capture_takes_an_onprem_profile_and_still_refuses_aws(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, provider: str, accepted: bool
+) -> None:
+    if provider == "onprem":
+        profile = _onprem_profile(tmp_path)
+    else:
+        profile = tmp_path / "openlakeforge.yaml"
+        _write_profile(profile, name="p", provider=provider, preset="slim", region="eu-west-3")
+    reached: list[str] = []
+
+    @contextlib.contextmanager
+    def applied(_context, *, env):
+        yield SimpleNamespace(kube_context="ctx")
+
+    monkeypatch.setattr("olf.infra.commands.e2e.applied_runtime_environment", applied)
+    monkeypatch.setattr("olf.infra.e2e.connect", lambda env, **_kw: env)
+    monkeypatch.setattr("olf.infra.e2e.capture_to_file", lambda env, _path: reached.append(env))
+
+    result = runner.invoke(app, ["infra", "e2e", "durability", "capture", "--output", "b.json", "-f", str(profile)])
+
+    assert (result.exit_code == 0) is accepted, result.output
+    assert reached == ([provider] if accepted else [])
 
 
 def test_e2e_stage_buckets_prints_sorted_json_the_nightly_diffs(monkeypatch: pytest.MonkeyPatch) -> None:

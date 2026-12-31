@@ -10,7 +10,7 @@ import pytest
 from botocore.exceptions import ClientError
 from conftest import e2e_cfg
 
-from olf.infra.e2e import _isolation
+from olf.infra.e2e import _artifacts, _isolation
 from olf.infra.e2e._shell import E2EError
 
 OPS = "openlakeforge-ops"
@@ -747,3 +747,90 @@ def test_without_trino_table_locations_come_from_the_catalog(
         return
     with pytest.raises(E2EError, match=message):
         _isolation._check_table_locations(cfg, _STAGE_BUCKETS, "prod")
+
+
+@pytest.mark.parametrize("env", ["local", "onprem"])
+def test_the_local_platform_probes_every_part_with_seaweedfs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str
+) -> None:
+    _cluster(monkeypatch, ("dev", "prod"))
+
+    _isolation.check_stage_isolation(replace(_stage_cfg(tmp_path, "dev"), env=env))
+
+    statuses = {r["probe"]: r["status"] for r in _report(tmp_path, "dev")["results"]}
+    assert statuses["object-storage"] == statuses["quality-state"] == "passed"
+
+
+def test_your_own_store_checks_everything_but_the_per_stage_storage_keys(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _cluster(monkeypatch, ("dev", "prod"))
+    contracts = _contracts(("dev", "prod"))
+    for stage in contracts["stages"].values():
+        stage["storage"]["endpoint"] = "https://s3.customer.test"
+    monkeypatch.setattr(_isolation, "load_provider_contracts_or_raise", lambda _cfg: contracts)
+
+    def no_seaweedfs(*_a, **_kw):
+        raise AssertionError("there is no SeaweedFS and no per-stage key on your own store")
+
+    monkeypatch.setattr(_isolation, "_s3_identity", no_seaweedfs)
+    monkeypatch.setattr(_isolation.k8s, "port_forward", no_seaweedfs)
+
+    _isolation.check_stage_isolation(replace(_stage_cfg(tmp_path, "dev"), env="onprem"))
+
+    statuses = {r["probe"]: r["status"] for r in _report(tmp_path, "dev")["results"]}
+    assert statuses == {
+        "trino-catalog": "passed",
+        "polaris-catalog": "passed",
+        "object-storage": "skipped",
+        "quality-state": "skipped",
+        "stage-data": "deferred",
+        "dagster-runs": "passed",
+    }
+    captured = capsys.readouterr()
+    assert (captured.out + captured.err).count("Storage isolation between stages is not checked") == 1
+
+
+@pytest.mark.parametrize("env", ["azure", "aws", "scaleway", "ovhcloud"])
+def test_a_cloud_stays_skipped(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env: str) -> None:
+    def forbidden(_cfg):
+        raise AssertionError("a cloud deployment was probed")
+
+    monkeypatch.setattr(_isolation, "load_provider_contracts_or_raise", forbidden)
+
+    _isolation.check_stage_isolation(replace(_stage_cfg(tmp_path, "dev"), env=env))
+
+    assert not (tmp_path / ".tmp/e2e-evidence").exists()
+
+
+def test_your_own_store_is_listed_at_its_endpoint_with_the_key_in_the_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[tuple[str | None, str, str, str]] = []
+
+    class Store:
+        def get_paginator(self, _name: str) -> Store:
+            return self
+
+        def paginate(self, *, Bucket: str) -> list[dict]:  # noqa: N803
+            return [{"Contents": [{"Key": "a.parquet", "ETag": "e"}]}]
+
+    @contextmanager
+    def fake_store(_bucket, **kwargs):
+        opened.append((kwargs["service"], kwargs["endpoint"], kwargs["namespace"], kwargs["secret_name"]))
+        yield Store()
+
+    monkeypatch.setattr(_artifacts, "ops_store_client", fake_store)
+    contracts = _contracts(("dev",))
+    contracts["stages"]["dev"]["storage"] |= {"endpoint": "https://s3.customer.test", "region": "eu"}
+    contracts["shared"] = {
+        "ops_storage": {
+            "bucket_name": OPS,
+            "credentials_secret_name": "external-s3-creds",
+            "access_key_id_key": "AWS_ACCESS_KEY_ID",
+            "secret_access_key_key": "AWS_SECRET_ACCESS_KEY",
+        }
+    }
+
+    objects = _isolation.stage_bucket_objects(contracts, "dev", ("silver",), namespace="olf-system")
+
+    assert objects == {"dev-silver/a.parquet": "e"}
+    assert opened == [(None, "https://s3.customer.test", "olf-system", "external-s3-creds")]

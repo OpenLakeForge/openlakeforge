@@ -601,7 +601,8 @@ spec:
 - **One key serves every component.** The per-consumer least-privilege
   identities SeaweedFS mints are not created for your store, so each
   component can read and write every bucket the key reaches. Give the key
-  access to these buckets only.
+  access to these buckets only. Stages are therefore not isolated from each
+  other in storage, and the e2e stage isolation probe does not check it.
 - The NetworkPolicy that lets the pods reach the store names addresses, not
   host names. `olf` resolves the endpoint's host from the machine running it at
   every deploy (an IP address is used as is) and fails before any change if it
