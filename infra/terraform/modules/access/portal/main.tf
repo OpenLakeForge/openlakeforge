@@ -86,7 +86,7 @@ resource "kubernetes_deployment_v1" "portal" {
           resources {
             requests = {
               cpu    = "5m"
-              memory = "48Mi"
+              memory = "64Mi"
             }
             limits = {
               memory = "128Mi"

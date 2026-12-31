@@ -19,6 +19,8 @@ _USABLE_HEAP = 0.7
 
 
 def _gigabytes(quantity: str) -> float:
+    if quantity.endswith("Mi"):
+        return float(quantity.removesuffix("Mi")) / 1024
     return float(quantity.rstrip("GBi"))
 
 
@@ -36,6 +38,13 @@ def test_small_is_the_single_node_trino_the_local_values_file_already_sets() -> 
     assert small.coordinator.memory_limit == coordinator["resources"]["limits"]["memory"]
     # The chart's own default, which the values file leaves unset.
     assert small.max_memory == "4GB"
+
+
+@pytest.mark.parametrize("size", list(Size))
+def test_every_coordinator_requests_more_memory_than_its_heap(size: Size) -> None:
+    coordinator = load_query_sizing(E2E_REPO_ROOT, size).coordinator
+
+    assert _gigabytes(coordinator.memory_request) > _gigabytes(coordinator.heap)
 
 
 @pytest.mark.parametrize("size", list(Size))

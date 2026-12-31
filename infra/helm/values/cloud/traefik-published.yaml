@@ -26,8 +26,8 @@ ports:
 
 resources:
   requests:
-    cpu: 50m
-    memory: 64Mi
+    cpu: 25m
+    memory: 96Mi
   limits:
     memory: 256Mi
 

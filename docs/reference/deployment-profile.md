@@ -518,6 +518,61 @@ Kubernetes nodes', which need more.
   8 hours after it started if that comes first. Here the 15 minutes applied,
   and the last row was read after that.
 - Memory was read every few seconds, so a shorter peak can be missed.
+- The requested figures are those of that run. The requests have since been
+  [resized](#requests-against-measured-use): with Trino the total moves by less
+  than 0.1 GiB, without it it is about 0.5 GiB lower.
+
+#### Requests against measured use
+
+Requests of the Full preset at `small`, the same on every provider that runs
+the workload, next to what each pod used on a local kind cluster: DEV and PROD,
+demo data, `main` 5120c3b0, sampled every 5 minutes for 25 hours on
+2026-11-22 and 23. A per-stage row gives the higher of the two stages.
+
+| Pod | Request (CPU, memory) | CPU mean / p95 | Memory typical / peak |
+| --- | --- | --- | --- |
+| Trino coordinator, per stage | 250m, 2560Mi | 24m / 54m | 1772 / 2500 MiB |
+| Dagster code server, per stage | 500m, 384Mi | 83m / 101m | 263 / 332 MiB |
+| Dagster webserver, per stage | 100m, 256Mi | 10m / 12m | 133 / 142 MiB |
+| Dagster daemon, per stage | 100m, 256Mi | 27m / 34m | 183 / 217 MiB |
+| Superset web, per stage | 100m, 384Mi | 1m / 1m | 211 / 217 MiB |
+| Superset worker, per stage | 150m, 640Mi | 91m / 113m | 402 / 598 MiB |
+| Superset Redis, per stage | 25m, 64Mi | 10m / 13m | 16 / 24 MiB |
+| OpenMetadata | 250m, 1Gi | 16m / 28m | 982 / 1000 MiB |
+| OpenSearch | 100m, 1280Mi | 9m / 14m | 952 / 969 MiB |
+| Polaris | 200m, 640Mi | 3m / 19m | 520 / 576 MiB |
+| PostgreSQL | 150m, 256Mi | 78m / 101m | 195 / 228 MiB |
+| SeaweedFS master | 25m, 128Mi | 3m / 4m | 53 / 92 MiB |
+| SeaweedFS volume | 25m, 128Mi | 3m / 4m | 44 / 64 MiB |
+| SeaweedFS filer | 25m, 192Mi | 5m / 7m | 116 / 149 MiB |
+| SeaweedFS S3 gateway | 50m, 192Mi | 4m / 6m | 96 / 138 MiB |
+| Traefik | 25m, 96Mi | 1m / 3m | 73 / 124 MiB |
+| Dex | 10m, 64Mi | under 1m / 1m | 27 / 44 MiB |
+| oauth2-proxy, each of two | 10m, 32Mi | under 1m / 1m | 13 / 21 MiB |
+| Platform API | 10m, 128Mi | 3m / 5m | 89 / 94 MiB |
+| Portal | 5m, 64Mi | under 1m / 1m | 53 / 78 MiB |
+| cert-manager controller | 10m, 64Mi | 1m / 2m | 56 / 82 MiB |
+| cert-manager cainjector | 10m, 64Mi | 1m / 2m | 32 / 44 MiB |
+| cert-manager webhook | 10m, 64Mi | 1m / 2m | 38 / 56 MiB |
+| Log collector, per node | 25m, 64Mi | 5m / 7m | 42 / 52 MiB |
+
+- Prometheus and kube-state-metrics are in the
+  [metrics reference](metrics.md#footprint).
+- The run was mostly idle: each product ran once in DEV and on its schedule in
+  PROD, and nobody queried or browsed for long. A 5-minute sample misses short
+  peaks and start-up.
+- The samples predate OpenMetadata 2.1, Superset 7.0.0rc3 and later portal and
+  platform API releases. The new requests were not measured again.
+- The CPU requests are above the p95, because a pod's start needs more than
+  its idle use.
+- The code server's CPU request does not come from this run but from a
+  measurement under load, a full e2e on Scaleway: 410m on average and 830m at
+  peak, taken before its readiness probe was made cheaper. To lower it, measure
+  the code server again under load.
+- Polaris keeps 200m of CPU: its JVM has started too slowly on a busy node.
+- In total, Full with DEV and PROD requests 3.5 CPUs and 13.6 GiB for its
+  long-running pods, and 4.3 CPUs and 15.1 GiB with one `small` run pod and one
+  Floe Job. `kube-system` and the one-off Jobs of a deploy come on top.
 
 ### `spec.maintenance.engine`
 

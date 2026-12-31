@@ -30,8 +30,8 @@ opensearch:
       drop: [ALL]
   resources:
     requests:
-      cpu: 250m
-      memory: 1536Mi
+      cpu: 100m
+      memory: 1280Mi
     limits:
       memory: 2Gi
   opensearchJavaOpts: "-Xms512m -Xmx1g"
