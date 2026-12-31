@@ -126,7 +126,7 @@ components:
     bergman: ghcr.io/hupe1980/bergman:0.8.0@sha256:e0ffa6d79d1764cee20a296e7c6ce3c71693b2d510d54341d5ac3a0d1eb851db
     platform_api: ghcr.io/openlakeforge/openlakeforge/platform-api:0.9.0-beta.1@sha256:c86ff08178932b6dda96c7b6f6a311a673cd6dae05ba72a2391f65a18607c421
     superset_base: apache/superset:7.0.0rc3@sha256:7b1737c55350b1c744879ec99d5faccd472d16d55097ae6d9e8cd43e62bd1c77
-    superset: ghcr.io/openlakeforge/openlakeforge/superset:0.5.1-alpha.3@sha256:e884c3ee1c3fa9ad78685a6867b9b809a125661df76b65f19dc17e2057b3698b
+    superset: ghcr.io/openlakeforge/openlakeforge/superset:0.9.0@sha256:27e0fe5e1a4979d2720d93b54917328980f1fbb2373454d1f70abed789f169fa
     superset_init: apache/superset:dockerize@sha256:afe59523a6c8774c3b16d0f44146b2e52f327a7d26a47b4cc63b904fcdedf057
     dex: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
     oauth2_proxy: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048

@@ -17,7 +17,7 @@ extraEnv:
 # (release/component-catalog.yaml, superset).
 image:
   repository: ghcr.io/openlakeforge/openlakeforge/superset
-  tag: "0.5.1-alpha.3@sha256:e884c3ee1c3fa9ad78685a6867b9b809a125661df76b65f19dc17e2057b3698b"
+  tag: "0.9.0@sha256:27e0fe5e1a4979d2720d93b54917328980f1fbb2373454d1f70abed789f169fa"
 
 initImage:
   repository: apache/superset
