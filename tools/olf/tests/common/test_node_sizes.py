@@ -3,9 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 from conftest import E2E_REPO_ROOT
 
-from olf.common.node_sizes import load_node_pool
+from olf.common.node_sizes import NODE_SIZES_PATH, load_node_pool
 from olf.common.profile import Size
 
 
@@ -26,3 +27,11 @@ def test_a_missing_or_empty_row_is_reported_with_the_file(tmp_path: Path) -> Non
         load_node_pool(tmp_path, "scaleway", Size.SMALL)
     with pytest.raises(ValueError, match="no valid ovhcloud node pool"):
         load_node_pool(tmp_path, "ovhcloud", Size.SMALL)
+
+
+def test_every_pool_of_a_query_size_names_a_listed_type() -> None:
+    catalogue = yaml.safe_load((E2E_REPO_ROOT / NODE_SIZES_PATH).read_text(encoding="utf-8"))
+
+    for size in Size:
+        for provider, row in catalogue["sizes"][size.value].items():
+            assert row["node_type"] in catalogue["types"][provider]

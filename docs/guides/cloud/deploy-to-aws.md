@@ -91,8 +91,6 @@ environment variables in the shell that runs `olf`:
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AWS_CLUSTER_NAME` | `eks-openlakeforge`, or the name an existing deployment already uses | EKS cluster name, also the prefix of the IAM roles |
-| `AWS_NODE_INSTANCE_TYPES` | `m7i.large` | Node instance type(s) |
-| `AWS_NODE_DESIRED_SIZE`, `AWS_NODE_MIN_SIZE`, `AWS_NODE_MAX_SIZE` | `3`, `1`, `4` | Node group size |
 
 Set the same values for every later command, including `olf infra e2e run` and
 `olf infra destroy`: they find the cluster by its name.
@@ -103,7 +101,9 @@ list in `spec.cluster.api_access_cidrs`: the machine or CI runner that runs
 There is no default: `olf` refuses to deploy without it. To tag every resource
 as well, for cost tracking or because your organization requires it, add
 `spec.provider.tags`. To pin the Kubernetes version, set
-`spec.cluster.kubernetes_version`.
+`spec.cluster.kubernetes_version`. To choose the node type, the node count and the
+disk, set [`spec.cluster.nodes`](../../reference/deployment-profile.md#specclusternodes):
+without it the group has 3 `m7i.large` nodes, and can be scaled by hand from 1 to 4.
 
 ```yaml
 spec:
@@ -115,6 +115,9 @@ spec:
       Owner: you@example.com
   cluster:
     api_access_cidrs: [203.0.113.10/32]
+    nodes:                      # optional
+      type: m7i.large
+      count: 3
 ```
 
 Replace `203.0.113.10/32` with your own public address. The fields are defined

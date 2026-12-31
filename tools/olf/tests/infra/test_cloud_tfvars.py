@@ -88,7 +88,7 @@ def test_the_message_maps_known_variables_and_lists_the_unsupported_ones(tmp_pat
 
     assert "default_tags -> spec.provider.tags" in message
     assert "public_access_cidrs -> spec.cluster.api_access_cidrs" in message
-    assert "node_vm_size -> AZURE_NODE_VM_SIZE" in message
+    assert "node_vm_size -> spec.cluster.nodes.type" in message
     assert "No longer supported: acr_sku, vpc_cidr, rds_instance_class." in message
     assert "Not read: something_else." in message
     assert "To continue, drop --var-file, unset AWS_TFVARS_FILE, then rerun." in message

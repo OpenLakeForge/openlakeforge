@@ -100,10 +100,12 @@ olf profile validate --project .
 
 ## 3. Optional configuration
 
-The node type and count follow the profile's `query.size`; there is no
-environment variable for them. The default `small` is 2 nodes of `b3-16`. See
-[node pool](../../reference/deployment-profile.md#sizes-and-the-node-pool). The
-cluster uses the free MKS plan.
+The node type and count follow the profile's `query.size`. The default `small`
+is 2 nodes of `b3-16`. See
+[node pool](../../reference/deployment-profile.md#sizes-and-the-node-pool). To
+choose them, set `type` or `count` in
+[`spec.cluster.nodes`](../../reference/deployment-profile.md#specclusternodes);
+the flavor fixes the disk. The cluster uses the free MKS plan.
 
 ## 4. Deploy
 

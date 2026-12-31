@@ -221,7 +221,10 @@ def test_profile_resolve_prints_the_node_pool_a_cloud_profile_follows_from_query
     result = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
 
     assert result.exit_code == 0
-    assert "nodes: 3 x PRO2-S (follows query=large)" in result.output
+    assert (
+        "nodes: type=PRO2-S (follows query=large) count=3 (follows query=large) disk_gb=unset (default)"
+        in result.output
+    )
 
 
 def test_profile_resolve_prints_the_ovhcloud_node_pool(tmp_path: Path) -> None:
@@ -233,7 +236,26 @@ def test_profile_resolve_prints_the_ovhcloud_node_pool(tmp_path: Path) -> None:
     result = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
 
     assert result.exit_code == 0
-    assert "nodes: 3 x b3-32 (follows query=large)" in result.output
+    assert "nodes: type=b3-32 (follows query=large) count=3 (follows query=large)\n" in result.output
+
+
+def test_profile_resolve_says_where_each_node_pool_key_comes_from(tmp_path: Path) -> None:
+    profile = _VALID_PROFILE.replace(
+        "type: local", "type: aws\n    region: eu-west-1\n  cluster:\n    nodes:\n      count: 2"
+    )
+    (tmp_path / "openlakeforge.yaml").write_text(profile, encoding="utf-8")
+
+    text = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path)])
+    document = runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path), "--json"])
+
+    assert text.exit_code == 0, text.output
+    assert (
+        "nodes: type=m7i.large (default) count=2 (profile) min=2 (profile) max=2 (profile) disk_gb=unset (default)"
+        in text.output
+    )
+    nodes = json.loads(document.output)["cluster"]["nodes"]
+    assert nodes["count"] == {"value": 2, "source": "profile"}
+    assert nodes["type"] == {"value": "m7i.large", "source": "default"}
 
 
 def test_profile_resolve_names_the_onprem_context_and_its_phases(tmp_path: Path) -> None:
@@ -380,4 +402,4 @@ def test_profile_resolve_prints_the_kubernetes_version_of_a_cloud_profile(tmp_pa
     payload = json.loads(runner.invoke(app, ["profile", "resolve", "--project", str(tmp_path), "--json"]).output)
 
     assert "kubernetes: 1.32" in text.output
-    assert payload["cluster"] == {"kubernetes_version": "1.32"}
+    assert payload["cluster"]["kubernetes_version"] == "1.32"

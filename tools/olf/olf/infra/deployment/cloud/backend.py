@@ -42,6 +42,16 @@ def pinned_kubernetes_version(config: CloudDeploymentConfig) -> dict[str, str]:
     return {} if version == KUBERNETES_LATEST else {"kubernetes_version": version}
 
 
+def refuse_node_variables(environ: Mapping[str, str], fields: Mapping[str, str]) -> None:
+    """The node pool variables olf used to read, refused with the profile field that replaced each (ADR 0011 D13).
+    Apply and plan only: a leftover variable never blocks a destroy."""
+    found = [
+        f"{name} (set spec.cluster.nodes.{field} in the profile)" for name, field in fields.items() if environ.get(name)
+    ]
+    if found:
+        raise DeploymentPreconditionError(f"Variables olf no longer reads: {'; '.join(found)}. Unset them, then rerun.")
+
+
 def require_api_access(config: CloudDeploymentConfig) -> None:
     """AWS and Azure take the Kubernetes API allowlist with no default, so the profile must set it."""
     if not config.context.topology.api_access_cidrs:

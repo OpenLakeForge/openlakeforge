@@ -19,7 +19,7 @@ from olf.infra.deployment.cloud.ovhcloud import OvhcloudBackend
 from olf.infra.deployment.cloud.scaleway import ScalewayBackend
 
 _CIDRS = ["203.0.113.0/24"]
-_ENV = {"SCW_DEFAULT_PROJECT_ID": "p", "OVH_CLOUD_PROJECT_SERVICE": "s", "AZURE_NODE_VM_SIZE": "Standard_D4s_v5"}
+_ENV = {"SCW_DEFAULT_PROJECT_ID": "p", "OVH_CLOUD_PROJECT_SERVICE": "s"}
 _REGIONS = {"aws": "eu-west-1", "azure": "northeurope", "scaleway": "fr-par", "ovhcloud": "GRA11"}
 _BACKENDS = {"aws": AwsBackend, "azure": AzureBackend, "scaleway": ScalewayBackend, "ovhcloud": OvhcloudBackend}
 
@@ -35,8 +35,9 @@ def _config(
     }
     if provider == "azure":
         spec["provider"]["account"] = {"resource_group": "rg-olf"}
+        spec["cluster"] = {"nodes": {"type": "Standard_D4s_v5"}}
     if version is not None:
-        spec["cluster"] = {"kubernetes_version": version}
+        spec["cluster"] = {**spec.get("cluster", {}), "kubernetes_version": version}
     if cidrs is not None:
         spec["cluster"] = {**spec.get("cluster", {}), "api_access_cidrs": cidrs}
     profile = validate_deployment_profile(

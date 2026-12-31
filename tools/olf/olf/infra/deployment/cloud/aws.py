@@ -12,8 +12,8 @@ from pathlib import Path
 
 from olf.common.deployment.charts import TERRAFORM_VARIABLE_KEY, chart_version_variables
 from olf.common.deployment.context import observability_variables, topology_variables
-from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
+from olf.common.node_sizes import resolve_nodes
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import (
     CloudBackend,
@@ -21,12 +21,21 @@ from olf.infra.deployment.cloud.backend import (
     api_access_variables,
     output_raw_or_empty,
     pinned_kubernetes_version,
+    refuse_node_variables,
     require_api_access,
 )
 from olf.infra.deployment.cloud.cluster_name import aws_cluster_name
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.portforward import ForwardTarget
 from olf.infra.tooling.aws import AwsSdk
+
+# Read until `spec.cluster.nodes` replaced them.
+_NODE_VARIABLES = {
+    "AWS_NODE_INSTANCE_TYPES": "type",
+    "AWS_NODE_DESIRED_SIZE": "count",
+    "AWS_NODE_MIN_SIZE": "min",
+    "AWS_NODE_MAX_SIZE": "max",
+}
 
 
 class AwsBackend(CloudBackend):
@@ -49,21 +58,24 @@ class AwsBackend(CloudBackend):
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         require_api_access(config)
         cluster_name = aws_cluster_name(environ, config.paths.foundation_state_path)
-        instance_types_raw = _env(environ, "AWS_NODE_INSTANCE_TYPES", "m7i.large")
-        instance_types = instance_types_raw if instance_types_raw.startswith("[") else f'["{instance_types_raw}"]'
-        return {
+        nodes = resolve_nodes(config.context.paths.distribution_root, config.context.topology)
+        variables = {
             "cluster_name": cluster_name,
             "kubeconfig_path": str(config.paths.kubeconfig_path),
             "aws_region": config.context.topology.region or "",
-            "node_desired_size": _env(environ, "AWS_NODE_DESIRED_SIZE", "3"),
-            "node_min_size": _env(environ, "AWS_NODE_MIN_SIZE", "1"),
-            "node_max_size": _env(environ, "AWS_NODE_MAX_SIZE", "4"),
-            "node_instance_types": instance_types,
+            "node_desired_size": str(nodes["count"].value),
+            "node_min_size": str(nodes["min"].value),
+            "node_max_size": str(nodes["max"].value),
+            "node_instance_types": json.dumps([nodes["type"].value]),
             **pinned_kubernetes_version(config),
             **api_access_variables(config, "public_access_cidrs"),
         } | _tag_variables(config)
+        if disk_gb := nodes["disk_gb"].value:
+            variables["node_disk_size_gb"] = str(disk_gb)
+        return variables
 
     def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
+        refuse_node_variables(environ, _NODE_VARIABLES)
         return self._foundation_variables(config, environ)
 
     def foundation_destroy_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:

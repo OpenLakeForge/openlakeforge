@@ -1,11 +1,17 @@
-# Kubernetes node pool per spec.query.size, for the providers whose cluster olf
-# creates (#338). Only Trino scales with size, so there is no cluster size of
-# its own: on scaleway and ovhcloud the pool follows the largest enabled
-# stage's query.size.
+# The node pools olf knows, for the providers whose cluster it creates.
 #
-# PROVISIONAL until `olf bench` and billed sessions measure them (#338, #1303).
-# Only scaleway small (DEV1-XL x 2) was verified live (2026-12-09). Medium and
-# large add only room for the larger Trino coordinator (10Gi/2 CPU, 20Gi/4 CPU).
+# `sizes`: the pool per spec.query.size. Only Trino scales with size, so there
+# is no cluster size of its own: on scaleway and ovhcloud the pool follows the
+# largest enabled stage's query.size, unless spec.cluster.nodes names a type or
+# count. PROVISIONAL until `olf bench` and billed sessions measure them. Only
+# scaleway small (DEV1-XL x 2) was verified live (2026-12-09). Medium and large
+# add only room for the larger Trino coordinator (10Gi/2 CPU, 20Gi/4 CPU).
+#
+# `types`: every instance name spec.cluster.nodes.type accepts, as the provider
+# writes it, with its vCPUs, memory and (ovhcloud only) fixed disk. A listed
+# type is not a promise that an account has quota for it, or that the region or
+# the managed Kubernetes service offers it. The azure sizes start at 4 vCPUs,
+# the least AKS accepts for a system pool, which is the pool olf creates.
 sizes:
   small:
     scaleway: {node_type: DEV1-XL, node_count: 2}
@@ -16,3 +22,93 @@ sizes:
   large:
     scaleway: {node_type: PRO2-S, node_count: 3}
     ovhcloud: {node_type: b3-32, node_count: 3}
+types:
+  scaleway:
+    DEV1-L: {cpu: 4, memory_gib: 8}
+    DEV1-XL: {cpu: 4, memory_gib: 12}
+    GP1-XS: {cpu: 4, memory_gib: 16}
+    GP1-S: {cpu: 8, memory_gib: 32}
+    GP1-M: {cpu: 16, memory_gib: 64}
+    GP1-L: {cpu: 32, memory_gib: 128}
+    PRO2-XXS: {cpu: 2, memory_gib: 8}
+    PRO2-XS: {cpu: 4, memory_gib: 16}
+    PRO2-S: {cpu: 8, memory_gib: 32}
+    PRO2-M: {cpu: 16, memory_gib: 64}
+    PRO2-L: {cpu: 32, memory_gib: 128}
+    POP2-2C-8G: {cpu: 2, memory_gib: 8}
+    POP2-4C-16G: {cpu: 4, memory_gib: 16}
+    POP2-6C-24G: {cpu: 6, memory_gib: 24}
+    POP2-8C-32G: {cpu: 8, memory_gib: 32}
+    POP2-12C-48G: {cpu: 12, memory_gib: 48}
+    POP2-16C-64G: {cpu: 16, memory_gib: 64}
+    POP2-24C-96G: {cpu: 24, memory_gib: 96}
+    POP2-32C-128G: {cpu: 32, memory_gib: 128}
+    POP2-HC-4C-8G: {cpu: 4, memory_gib: 8}
+    POP2-HC-6C-12G: {cpu: 6, memory_gib: 12}
+    POP2-HC-8C-16G: {cpu: 8, memory_gib: 16}
+    POP2-HC-12C-24G: {cpu: 12, memory_gib: 24}
+    POP2-HC-16C-32G: {cpu: 16, memory_gib: 32}
+    POP2-HC-24C-48G: {cpu: 24, memory_gib: 48}
+    POP2-HC-32C-64G: {cpu: 32, memory_gib: 64}
+    POP2-HM-2C-16G: {cpu: 2, memory_gib: 16}
+    POP2-HM-4C-32G: {cpu: 4, memory_gib: 32}
+    POP2-HM-6C-48G: {cpu: 6, memory_gib: 48}
+    POP2-HM-8C-64G: {cpu: 8, memory_gib: 64}
+    POP2-HM-12C-96G: {cpu: 12, memory_gib: 96}
+    POP2-HM-16C-128G: {cpu: 16, memory_gib: 128}
+    POP2-HM-24C-192G: {cpu: 24, memory_gib: 192}
+    POP2-HM-32C-256G: {cpu: 32, memory_gib: 256}
+  ovhcloud:
+    b2-15: {cpu: 4, memory_gib: 15, disk_gb: 100}
+    b2-30: {cpu: 8, memory_gib: 30, disk_gb: 200}
+    b2-60: {cpu: 16, memory_gib: 60, disk_gb: 400}
+    b2-120: {cpu: 32, memory_gib: 120, disk_gb: 400}
+    b3-8: {cpu: 2, memory_gib: 8, disk_gb: 50}
+    b3-16: {cpu: 4, memory_gib: 16, disk_gb: 100}
+    b3-32: {cpu: 8, memory_gib: 32, disk_gb: 200}
+    b3-64: {cpu: 16, memory_gib: 64, disk_gb: 400}
+    b3-128: {cpu: 32, memory_gib: 128, disk_gb: 400}
+    c3-8: {cpu: 4, memory_gib: 8, disk_gb: 100}
+    c3-16: {cpu: 8, memory_gib: 16, disk_gb: 200}
+    c3-32: {cpu: 16, memory_gib: 32, disk_gb: 400}
+    c3-64: {cpu: 32, memory_gib: 64, disk_gb: 400}
+    r3-16: {cpu: 2, memory_gib: 16, disk_gb: 50}
+    r3-32: {cpu: 4, memory_gib: 32, disk_gb: 100}
+    r3-64: {cpu: 8, memory_gib: 64, disk_gb: 200}
+    r3-128: {cpu: 16, memory_gib: 128, disk_gb: 400}
+    r3-256: {cpu: 32, memory_gib: 256, disk_gb: 400}
+  aws:
+    m6i.large: {cpu: 2, memory_gib: 8}
+    m6i.xlarge: {cpu: 4, memory_gib: 16}
+    m6i.2xlarge: {cpu: 8, memory_gib: 32}
+    m6i.4xlarge: {cpu: 16, memory_gib: 64}
+    m6i.8xlarge: {cpu: 32, memory_gib: 128}
+    m7i.large: {cpu: 2, memory_gib: 8}
+    m7i.xlarge: {cpu: 4, memory_gib: 16}
+    m7i.2xlarge: {cpu: 8, memory_gib: 32}
+    m7i.4xlarge: {cpu: 16, memory_gib: 64}
+    m7i.8xlarge: {cpu: 32, memory_gib: 128}
+    m7i-flex.large: {cpu: 2, memory_gib: 8}
+    m7i-flex.xlarge: {cpu: 4, memory_gib: 16}
+    m7i-flex.2xlarge: {cpu: 8, memory_gib: 32}
+    m7i-flex.4xlarge: {cpu: 16, memory_gib: 64}
+    m7i-flex.8xlarge: {cpu: 32, memory_gib: 128}
+    r7i.large: {cpu: 2, memory_gib: 16}
+    r7i.xlarge: {cpu: 4, memory_gib: 32}
+    r7i.2xlarge: {cpu: 8, memory_gib: 64}
+    r7i.4xlarge: {cpu: 16, memory_gib: 128}
+    r7i.8xlarge: {cpu: 32, memory_gib: 256}
+    c7i.xlarge: {cpu: 4, memory_gib: 8}
+    c7i.2xlarge: {cpu: 8, memory_gib: 16}
+    c7i.4xlarge: {cpu: 16, memory_gib: 32}
+    c7i.8xlarge: {cpu: 32, memory_gib: 64}
+  azure:
+    Standard_D4s_v5: {cpu: 4, memory_gib: 16}
+    Standard_D8s_v5: {cpu: 8, memory_gib: 32}
+    Standard_D16s_v5: {cpu: 16, memory_gib: 64}
+    Standard_D32s_v5: {cpu: 32, memory_gib: 128}
+    Standard_E4s_v5: {cpu: 4, memory_gib: 32}
+    Standard_E8s_v5: {cpu: 8, memory_gib: 64}
+    Standard_E16s_v5: {cpu: 16, memory_gib: 128}
+    Standard_E20s_v5: {cpu: 20, memory_gib: 160}
+    Standard_E32s_v5: {cpu: 32, memory_gib: 256}

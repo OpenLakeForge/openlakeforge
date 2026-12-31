@@ -64,6 +64,12 @@ variable "node_max_size" {
   default     = 4
 }
 
+variable "node_disk_size_gb" {
+  description = "Root disk of each node in GiB, or null for the EKS default (20). Changing it replaces the node group; olf sets it from spec.cluster.nodes.disk_gb."
+  type        = number
+  default     = null
+}
+
 variable "node_instance_types" {
   description = "EC2 instance types for the default EKS node group."
   type        = list(string)

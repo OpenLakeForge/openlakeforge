@@ -73,6 +73,9 @@ resource "azurerm_kubernetes_cluster" "this" {
     node_count      = var.node_count
     vm_size         = var.node_vm_size
     os_disk_size_gb = var.node_os_disk_size_gb
+    # The provider refuses a VM size or OS disk change without it: it cycles the pool through a temporary one,
+    # with no cordon or drain.
+    temporary_name_for_rotation = "systemtmp"
     # Bound to the cluster, so a minor upgrade moves the pool too: the provider upgrades it only when this block changes.
     orchestrator_version = var.kubernetes_version
   }

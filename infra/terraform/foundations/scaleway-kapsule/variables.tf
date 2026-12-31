@@ -40,12 +40,12 @@ variable "node_type" {
 }
 
 variable "node_count" {
-  description = "Node pool size; olf sets it from release/node-sizes.yaml."
+  description = "Node pool size; olf sets it from spec.cluster.nodes.count or release/node-sizes.yaml."
   type        = number
 }
 
 variable "root_volume_size_gb" {
-  description = "Root disk of each node in GB (at least 20), or null for Kapsule's default. Changing it replaces the node pool; olf sets it from SCW_ROOT_VOLUME_GB."
+  description = "Root disk of each node in GB (at least 20), or null for Kapsule's default. Changing it replaces the node pool; olf sets it from spec.cluster.nodes.disk_gb."
   type        = number
   default     = null
 
