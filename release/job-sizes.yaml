@@ -19,11 +19,11 @@
 # `medium` and `large` are sized for a cloud node
 # pool, so that one Floe Job can load a few hundred GB (`medium`) or about 1 TB
 # (`large`) of Parquet: Floe downloads each file to the Job's temporary
-# directory, so the node's root disk must hold about 3 times the Parquet being
-# loaded at once on that node (measured on Scaleway: about 130 GB of node disk
-# for 4 entities of 10 GB files, and still growing), and no Job requests that
-# disk yet. spec.cluster.nodes.disk_gb sets it (aws, azure, scaleway); on
-# ovhcloud the flavor fixes it.
+# directory, and no Job requests that disk yet. One measured run (Scaleway,
+# 4 entities of 10 GB Parquet files) had used about 130 GB of node disk, about
+# 3 times the input, and was still growing: a measurement, not a rule.
+# spec.cluster.nodes.disk_gb sets the disk (aws, azure, scaleway); on ovhcloud
+# the flavor fixes it.
 #
 # max_concurrent_runs: Dagster's run queue limit, used when a stage deploys no Trino (the query size sets it
 #   otherwise). Not measured: the query sizes' values.

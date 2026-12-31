@@ -99,6 +99,12 @@ FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 
 @pytest.fixture(autouse=True)
+def _capacity_checked_elsewhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These deploy from throwaway roots without the release tables; test_capacity.py covers the check."""
+    monkeypatch.setattr(DeploymentEngine, "_require_capacity", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
 def _cluster_enforces_network_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     """Onprem's platform apply runs the NetworkPolicy canary, which needs a cluster; test_network_canary.py owns it."""
     monkeypatch.setattr("olf.infra.deployment.local.network_canary.require_policy_enforcement", lambda *_, **__: None)

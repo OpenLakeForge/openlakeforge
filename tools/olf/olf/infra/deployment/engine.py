@@ -17,9 +17,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeGuard
 
+from olf.common import log
+from olf.common.capacity import check_cloud, check_local, compute_capacity, node_pool
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError, UnsupportedProviderError
 from olf.common.deployment.inspection import DoctorReport, project_not_runnable_reason
+from olf.common.node_sizes import resolve_nodes
 from olf.common.profile import Provider, QueryEngine
 from olf.common.provider_traits import PROVIDER_TRAITS, provider_traits
 from olf.common.release._readiness import pending_image_source
@@ -161,6 +164,8 @@ class DeploymentEngine:
 
     def deploy(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> None:
         self._require_vended_storage()
+        if phase in (DeploymentPhase.ALL, DeploymentPhase.FOUNDATION, DeploymentPhase.PLATFORM):
+            self._require_capacity()
         if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
             self.require_current_superset_image()
             self.require_published_platform_api_image()
@@ -207,6 +212,7 @@ class DeploymentEngine:
     def plan(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> bool:
         """Plan supported static phases and return whether Terraform found changes."""
         self._require_vended_storage()
+        self._require_capacity()
         return self.provider.plan(phase)
 
     def doctor(self, phase: DeploymentPhase = DeploymentPhase.ALL) -> DoctorReport:
@@ -235,6 +241,31 @@ class DeploymentEngine:
             self.provider.artifacts_deploy()
         else:
             raise ValueError(f"deploy does not support phase {phase!r}")
+
+    def _require_capacity(self) -> None:
+        """Refuse before anything is created a profile whose requests Docker or the cloud pool cannot hold."""
+        context = self.provider.context
+        tools = getattr(self.provider, "tools", None)
+        if tools is None or context.provider is Provider.ONPREM:  # the operator's cluster: nothing to compare with
+            return
+        root, topology = context.paths.distribution_root, context.topology
+        requested = compute_capacity(root, topology)
+        if context.provider is Provider.LOCAL:
+            host = tools.docker.host_capacity(env=self.provider.env)
+            if host is None:
+                log.warn("capacity not checked: `docker info` did not report Docker's CPUs and memory")
+                return
+            verdict = check_local(requested, cpu=host[0] * 1000, memory=host[1])
+        elif pool := node_pool(root, topology):
+            disk = resolve_nodes(root, topology).get("disk_gb")
+            verdict = check_cloud(requested, topology, pool, disk_gb=None if disk is None else disk.value)
+        else:
+            log.warn("capacity not checked: no spec.cluster.nodes.type names what the nodes hold")
+            return
+        for warning in verdict.warnings:
+            log.warn(f"capacity: {warning}")
+        if verdict.errors:
+            raise DeploymentPreconditionError("the profile does not fit:\n  " + "\n  ".join(verdict.errors))
 
     def _require_vended_storage(self) -> None:
         """Refuse before anything changes: DuckDB without sign-in, or on a store that cannot vend credentials."""

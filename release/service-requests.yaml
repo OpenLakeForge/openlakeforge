@@ -1,0 +1,101 @@
+# What each long-running workload requests, for the capacity check of a
+# Deployment Profile (tools/olf/olf/common/capacity.py). The values files, the
+# Terraform modules and olf set the requests; a unit test fails when this table
+# differs from them. One-off Jobs and CronJobs are not listed. Trino comes from
+# query-sizes.yaml, the run pod and Floe Job from job-sizes.yaml and the volumes
+# of `volume_from` from storage-sizes.yaml.
+#
+# scope: platform (once), stage (once per enabled stage) or node (one per node).
+# when: the feature that deploys it (`_features` in capacity.py).
+# source: where the request is set, `<file>#<container or values path>`.
+
+# What Kubernetes itself requests. `local` is the whole kind cluster: the
+# control plane, CoreDNS and the three kindnet pods. `managed` is an allowance
+# per node of a cloud cluster: an estimate, not measured on any provider.
+kube_system:
+  local: {cpu: 1150m, memory: 390Mi}
+  managed: {cpu: 300m, memory: 400Mi}
+
+workloads:
+  polaris: {scope: platform, when: polaris, cpu: 200m, memory: 640Mi, source: infra/helm/values/local/polaris.yaml#}
+  postgresql:
+    {scope: platform, when: postgresql, cpu: 150m, memory: 256Mi, volume: 5Gi,
+     source: infra/terraform/modules/storage/postgresql/workload.tf#postgresql}
+  seaweedfs-master:
+    {scope: platform, when: local_store, cpu: 25m, memory: 128Mi, volume_from: object_store.master,
+     source: infra/helm/values/local/seaweedfs.yaml#master}
+  seaweedfs-volume:
+    {scope: platform, when: local_store, cpu: 25m, memory: 128Mi, volume_from: object_store.volume,
+     source: infra/helm/values/local/seaweedfs.yaml#volume}
+  seaweedfs-filer:
+    {scope: platform, when: local_store, cpu: 25m, memory: 192Mi, volume_from: object_store.filer,
+     source: infra/helm/values/local/seaweedfs.yaml#filer}
+  seaweedfs-s3:
+    {scope: platform, when: local_store, cpu: 50m, memory: 192Mi, source: infra/helm/values/local/seaweedfs.yaml#s3}
+
+  openmetadata:
+    {scope: platform, when: governance, cpu: 250m, memory: 1Gi, source: infra/helm/values/local/openmetadata.yaml#}
+  opensearch:
+    {scope: platform, when: governance, cpu: 100m, memory: 1280Mi,
+     source: infra/helm/values/local/openmetadata-deps.yaml#opensearch}
+
+  traefik: {scope: platform, when: access, cpu: 25m, memory: 96Mi, source: infra/helm/values/local/traefik.yaml#}
+  cert-manager:
+    {scope: platform, when: certificates, cpu: 10m, memory: 64Mi, source: infra/helm/values/local/cert-manager.yaml#}
+  cert-manager-webhook:
+    {scope: platform, when: certificates, cpu: 10m, memory: 64Mi,
+     source: infra/helm/values/local/cert-manager.yaml#webhook}
+  cert-manager-cainjector:
+    {scope: platform, when: certificates, cpu: 10m, memory: 64Mi,
+     source: infra/helm/values/local/cert-manager.yaml#cainjector}
+  platform-api:
+    {scope: platform, when: access, cpu: 10m, memory: 128Mi,
+     source: infra/terraform/modules/access/platform-api/main.tf#platform-api}
+  portal:
+    {scope: platform, when: portal, cpu: 5m, memory: 64Mi,
+     source: infra/terraform/modules/access/portal/main.tf#portal}
+  static-pages:
+    {scope: platform, when: static_pages, cpu: 5m, memory: 8Mi,
+     source: infra/terraform/modules/access/static-pages/main.tf#httpd}
+  dex: {scope: platform, when: github, cpu: 10m, memory: 64Mi, source: infra/terraform/modules/identity/dex/main.tf#dex}
+  # One proxy per distinct lowest role that a route admits (release/identity-roles.yaml).
+  oauth2-proxy:
+    {scope: platform, when: identity, replicas: 2, cpu: 10m, memory: 32Mi,
+     source: infra/terraform/modules/access/perimeter/main.tf#oauth2-proxy}
+
+  prometheus:
+    {scope: platform, when: metrics, cpu: 25m, memory: 160Mi, volume_from: metrics.volume,
+     source: infra/terraform/modules/observability/metrics/main.tf#prometheus}
+  kube-state-metrics:
+    {scope: platform, when: metrics, cpu: 10m, memory: 64Mi,
+     source: infra/terraform/modules/observability/metrics/kube_state_metrics.tf#http}
+  log-collector:
+    {scope: node, when: collector, cpu: 25m, memory: 64Mi,
+     source: infra/terraform/modules/observability/log-collector/main.tf#fluent-bit}
+  log-spool-probe:
+    {scope: node, when: collector, cpu: 10m, memory: 32Mi,
+     source: infra/terraform/modules/observability/log-collector/main.tf#spool-probe}
+
+  trino: {scope: stage, when: trino, from: query_size}
+  dagster-webserver:
+    {scope: stage, when: always, cpu: 100m, memory: 256Mi,
+     source: infra/helm/values/local/dagster.yaml#dagsterWebserver}
+  dagster-daemon:
+    {scope: stage, when: always, cpu: 100m, memory: 256Mi,
+     source: infra/helm/values/local/dagster.yaml#dagsterDaemon}
+  # CODE_SERVER_REQUESTS in olf/infra/deployment/activation.py.
+  dagster-code-server: {scope: stage, when: always, cpu: 500m, memory: 384Mi}
+  superset:
+    {scope: stage, when: analytics, cpu: 100m, memory: 384Mi,
+     source: infra/helm/values/local/superset.yaml#supersetNode}
+  superset-worker:
+    {scope: stage, when: analytics, cpu: 150m, memory: 640Mi,
+     source: infra/helm/values/local/superset.yaml#supersetWorker}
+  superset-redis:
+    {scope: stage, when: analytics, cpu: 25m, memory: 64Mi,
+     source: infra/helm/values/local/superset.yaml#redis.master}
+  # The DuckDB query pods themselves exist only while a person holds one, and the agent-sandbox controller
+  # requests nothing.
+  duckdb-gateway:
+    {scope: stage, when: duckdb, cpu: 10m, memory: 64Mi,
+     source: infra/terraform/modules/query/duckdb-stage/gateway.tf#http}

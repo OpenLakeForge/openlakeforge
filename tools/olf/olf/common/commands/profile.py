@@ -8,6 +8,8 @@ from pathlib import Path
 
 import typer
 
+from olf.common.capacity import cpus, gib
+from olf.common.capacity import report as capacity_report
 from olf.common.developer_overrides import format_overrides, set_overrides
 from olf.common.node_sizes import resolve_nodes
 from olf.common.profile import (
@@ -85,18 +87,20 @@ def resolve(
         raise typer.Exit(code=1) from exc
 
     topology = resolve_topology(profile)
+    from olf.common.distribution import runtime_layout
+
+    root = runtime_layout().distribution_root
+    capacity = capacity_report(root, topology)
     nodes = {}
     if topology.provider not in (Provider.LOCAL, Provider.ONPREM):
-        from olf.common.distribution import runtime_layout
-
-        nodes = resolve_nodes(runtime_layout().distribution_root, topology)
+        nodes = resolve_nodes(root, topology)
     overrides = set_overrides(os.environ, topology.provider.value)
     if json_output:
         report = {
             "project": vars(resolved_project),
             "overrides": [{"name": n, "value": v, "replaces": r} for n, v, r in overrides],
         }
-        document = json.loads(topology.render_json()) | report
+        document = json.loads(topology.render_json()) | report | {"capacity": capacity}
         if nodes:
             document["cluster"]["nodes"] = {key: vars(setting) for key, setting in nodes.items()}
         typer.echo(json.dumps(document, sort_keys=True))
@@ -127,6 +131,21 @@ def resolve(
             for key, setting in nodes.items()
         )
         typer.echo(f"nodes: {' '.join(settings)}")
+    services, total, largest = capacity["services"], capacity["total"], capacity["largest_pod"]
+    typer.echo(
+        f"requests: services cpu={cpus(services['cpu'])} memory={gib(services['memory'])}; with one run pod and "
+        f"Floe Job per enabled stage cpu={cpus(total['cpu'])} memory={gib(total['memory'])}; "
+        f"volumes={gib(total['volume'])}"
+    )
+    typer.echo(
+        f"largest pod: {largest['name']} cpu={cpus(largest['cpu'])} memory={gib(largest['memory'])}"
+        + (f" ({largest['stage']})" if largest["stage"] else "")
+    )
+    if pool := capacity["pool"]:
+        typer.echo(
+            f"pool: {pool['count']} x {pool['node_type']} cpu={cpus(pool['cpu'] * pool['count'])} "
+            f"memory={gib(pool['memory'] * pool['count'])}"
+        )
     if topology.access is not None:
         typer.echo(f"portal: {'on' if topology.access.portal_enabled else 'off'}")
     observability = topology.observability

@@ -125,6 +125,15 @@ class Docker:
             args += ["--format", format_template]
         return self._run(args, env=env, check=True)
 
+    def host_capacity(self, *, env: Mapping[str, str] | None = None) -> tuple[int, int] | None:
+        """The CPUs and bytes of memory `docker info` reports, or None when it reports neither."""
+        try:
+            result = self._run(["info", "--format", "{{.NCPU}} {{.MemTotal}}"], env=env)
+            cpus, memory = (int(value) for value in result.stdout.split())
+        except (CommandExecutionError, ExecutableNotFoundError, ValueError):
+            return None
+        return (cpus, memory) if cpus > 0 and memory > 0 else None
+
     def server_arch(self, *, env: Mapping[str, str] | None = None) -> str:
         try:
             result = self.version(format_template="{{.Server.Arch}}", env=env)

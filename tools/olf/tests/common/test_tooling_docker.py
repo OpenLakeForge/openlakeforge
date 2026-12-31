@@ -5,6 +5,7 @@ import socket
 import tempfile
 from pathlib import Path
 
+import pytest
 from _tooling_support import RecordedCall, RecordingRunner
 
 from olf.common.tooling.docker import Docker
@@ -276,6 +277,15 @@ def test_server_arch_returns_empty_string_on_failure() -> None:
     docker = Docker(FailingRunner(), PathExecutableResolver(overrides={"docker": Path("docker")}))
 
     assert docker.server_arch() == ""
+
+
+@pytest.mark.parametrize(
+    ("stdout", "expected"), [("4 16766169088\n", (4, 16766169088)), ("0 0\n", None), ("\n", None)]
+)
+def test_host_capacity_reads_docker_info(stdout: str, expected: tuple[int, int] | None) -> None:
+    docker, _runner = _docker(CommandResult(argv=(), returncode=0, stdout=stdout, stderr="", duration_seconds=0.0))
+
+    assert docker.host_capacity() == expected
 
 
 def test_image_exists_reflects_inspect_exit_code() -> None:

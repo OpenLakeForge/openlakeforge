@@ -65,6 +65,7 @@ REQUIRED_PATHS: tuple[str, ...] = (
     "release/identity-roles.yaml",
     "release/job-sizes.yaml",
     "release/query-sizes.yaml",
+    "release/service-requests.yaml",
     "release/network-flows.yaml",
     "release/node-sizes.yaml",
     "release/storage-sizes.yaml",

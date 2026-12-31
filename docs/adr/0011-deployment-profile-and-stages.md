@@ -182,6 +182,8 @@ Enforced, for what is built, by:
   provisional until measured.
 - kind's default `standard` StorageClass does not expand, so a local
   deployment's storage is sized at creation; changing it means a rebuild.
+- `olf infra deploy` and `plan` refuse a profile whose requests the cloud pool,
+  or Docker's memory on `local`, cannot hold (D6).
 - `olf infra deploy` reads `spec.project`, except with the `--profile` shorthand,
   which reads only the provider settings; on AWS and Azure it still pushes to
   the provider registry.
@@ -259,3 +261,4 @@ Enforced, for what is built, by:
 - 2026-12-30 (#2214): Consequences: Scaleway and OVHcloud run one Trino per
   stage.
 - 2026-12-31: D6, D13: `spec.cluster.nodes` is built on the four clouds.
+- 2026-12-31 (#327): Consequences: a profile that cannot fit is refused.

@@ -81,6 +81,9 @@ def runs_node_collector(provider: DeploymentProvider) -> bool:
 # The gRPC port the platform's workspace entries expect on every code-location
 # host (modules/orchestration/dagster/main.tf, local.workspace_servers).
 _CODE_SERVER_PORT = 3030
+# Measured 410m on average and 830m at peak in a Scaleway full e2e; with no request the pod was BestEffort and got
+# only the CPU the node had left.
+CODE_SERVER_REQUESTS = {"cpu": "500m", "memory": "384Mi"}
 # The code server's readiness probe asks its gRPC health service for `DagsterApi` with grpc alone. The chart's default
 # runs `dagster api grpc-health-check`, which imports all of Dagster on every check and timed out at 10 s on busy
 # shared-vCPU nodes, dropping the server from its Service. The chart renders only exec probes, not `grpc`.
@@ -429,9 +432,7 @@ def _user_values(
                     "successThreshold": 1,
                     "failureThreshold": 15,
                 },
-                # Measured 410m on average and 830m at peak in a Scaleway full e2e; with no request the pod was
-                # BestEffort and got only the CPU the node had left.
-                "resources": {"requests": {"cpu": "500m", "memory": "384Mi"}},
+                "resources": {"requests": dict(CODE_SERVER_REQUESTS)},
                 "podSecurityContext": dict(PROJECT_CODE_POD_SECURITY_CONTEXT),
                 "securityContext": dict(PROJECT_CODE_CONTAINER_SECURITY_CONTEXT),
                 "env": env,

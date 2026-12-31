@@ -774,7 +774,7 @@ volume slots on the volume server. It reaches the local and Azure roots as the
 (for the expansion rule below) read that one file. The `medium` and `large` rows are provisional starting
 values taken from the rough ranges below; the #329 report will calibrate them,
 and nothing here has measured how much data a host or cluster needs for them.
-A capacity preflight is #327.
+The [capacity check](#the-capacity-check) covers requests, not data volumes.
 
 | Size | Trino (`release/query-sizes.yaml`) | SeaweedFS volume server | Master / filer metadata | Aimed at (provisional) | Available |
 | --- | --- | --- | --- | --- | --- |
@@ -807,6 +807,36 @@ argument of `scaleway_k8s_pool` and `ovh_cloud_project_kube_nodepool`). The
 foundation has one pool and no `create_before_destroy`, so the old nodes go
 before the new ones exist and every pod restarts. In the table that is any move
 to or from `large`; `small` to `medium` only adds a node.
+
+#### The capacity check
+
+`olf infra deploy` and `olf infra plan` compare what the profile requests with
+what will run it, and refuse before anything is created when it cannot fit. A
+`deploy` of the `artifacts` phase alone is not checked.
+
+The sum is every long-running pod of the topology
+(`release/service-requests.yaml`, with Trino from `query-sizes.yaml`), what
+Kubernetes itself requests, and one run pod and one Floe Job per enabled stage
+at `jobs.size`. `olf profile resolve` prints it, the largest pod, the volumes
+and the cloud pool; `--json` has it under `capacity`, with a line per workload.
+It does not count one-off Jobs and CronJobs, DuckDB query pods, ephemeral
+storage or the sizes a [`jobs.yml`](descriptors.md#jobsyml) sets.
+
+| Provider | Compared with | Refused when | Warned when |
+| --- | --- | --- | --- |
+| `aws`, `scaleway`, `ovhcloud`, `azure` | The raw CPU and memory of the pool (`aws`: at `max`) | The total exceeds the pool, or one pod exceeds one node | The total is 85% of the pool or more; on `scaleway`, `jobs.size: large` without `disk_gb` |
+| `local` | The CPUs and memory `docker info` reports | The long-running pods with one run pod and one Floe Job request more memory than Docker has | Every stage's pipeline at once would exceed the memory, or the CPU requests exceed the CPUs (pods then run slower) |
+| `onprem` | Nothing: the cluster is yours | Never | Never |
+
+- Nodes keep part of their capacity for themselves. How much has not been
+  measured on any provider, which is why a nearly full pool warns instead of
+  being refused, and why pods can stay `Pending` after a warning. The
+  allowance counted for Kubernetes on a cloud node (300m CPU, 400Mi) is an
+  estimate too.
+- Every kind node reports the whole machine, so `local` compares with Docker's
+  own figures. Requests are what the scheduler reserves, not what is used.
+- A pool with no `type` (`azure` without `spec.cluster.nodes.type`) and an
+  unreadable `docker info` are reported and not checked.
 
 #### Changing the storage size
 

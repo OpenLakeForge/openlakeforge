@@ -24,6 +24,12 @@ def _runnable_project(tmp_path: Path) -> Path:
 
 
 @pytest.fixture(autouse=True)
+def _capacity_checked_elsewhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These deploy from throwaway roots without the release tables; test_capacity.py covers the check."""
+    monkeypatch.setattr(DeploymentEngine, "_require_capacity", lambda self: None)
+
+
+@pytest.fixture(autouse=True)
 def _bootstrap(monkeypatch: pytest.MonkeyPatch) -> None:
     """The Polaris and OpenMetadata bootstraps the platform phase runs, recorded in the provider's call log."""
     monkeypatch.setattr(
