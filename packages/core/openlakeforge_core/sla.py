@@ -16,10 +16,21 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .descriptors import LakehouseDescriptorError
 
-__all__ = ["SLA_TIERS", "ProductSla", "duration_minutes", "parse_duration", "parse_sla", "validate_cron"]
+__all__ = [
+    "MAX_DURATION",
+    "SLA_TIERS",
+    "ProductSla",
+    "duration_minutes",
+    "parse_duration",
+    "parse_sla",
+    "validate_cron",
+]
 
 # `DataProduct.sla.tier` in OpenMetadata 1.13.6; any other casing is refused by the server with HTTP 500.
 SLA_TIERS = ("GOLD", "SILVER", "BRONZE", "CUSTOM")
+
+# Far beyond any promise, and short enough that subtracting one from a date cannot overflow.
+MAX_DURATION = timedelta(days=36500)
 
 # Calendar units are left out: a month or a year has no fixed length, so it cannot be a freshness bound.
 _DURATION = re.compile(
@@ -60,13 +71,18 @@ class ProductSla:
 
 
 def parse_duration(value: str) -> timedelta | None:
-    """The length of an ISO 8601 duration made of weeks, days, hours, minutes and seconds; None when it is not one."""
+    """The length of an ISO 8601 duration made of weeks, days, hours, minutes and seconds.
+
+    None when it is not one, is zero or is longer than MAX_DURATION.
+    """
     match = _DURATION.fullmatch(value)
     if not match or not any(match.groupdict().values()) or value.endswith("T"):
         return None
-    parts = {unit: int(amount) for unit, amount in match.groupdict().items() if amount}
-    length = timedelta(**parts)
-    return length if length > timedelta(0) else None
+    try:
+        length = timedelta(**{unit: int(amount) for unit, amount in match.groupdict().items() if amount})
+    except (OverflowError, ValueError):  # too large for a timedelta, or too many digits for an int
+        return None
+    return length if timedelta(0) < length <= MAX_DURATION else None
 
 
 def duration_minutes(value: str) -> int:
@@ -125,8 +141,8 @@ def _mapping(value: object, where: str) -> Mapping[str, Any]:
 def _duration(value: object, where: str) -> str:
     if not isinstance(value, str) or parse_duration(value) is None:
         raise LakehouseDescriptorError(
-            f"{where}: must be a positive ISO 8601 duration of weeks, days, hours, minutes or seconds "
-            f"(for example PT26H or P1DT2H), got {value!r}"
+            f"{where}: must be a positive ISO 8601 duration of weeks, days, hours, minutes or seconds, "
+            f"at most {MAX_DURATION.days} days (for example PT26H or P1DT2H), got {value!r}"
         )
     return value
 

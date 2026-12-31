@@ -311,3 +311,23 @@ def test_the_demo_order_revenue_sla_is_compliant_at_any_hour_for_a_run_made_nine
     stage = read_stage_compliance(client, "dev", now, SlaDeclarations({"order_revenue": sla}, {}))
 
     assert (stage.products[0].state, stage.products[0].cause) == (SlaState.COMPLIANT, "within_bounds")
+
+
+def test_a_success_with_no_end_time_is_not_evidence() -> None:
+    unended = DagsterRun("open", "sales_core_pipeline", "SUCCESS", _hours_ago(1), _hours_ago(1), None)
+    client = FakeDagster({"sales_core_pipeline": [unended, _success("sales_core_pipeline", 30)]})
+
+    stage = _compliance(client, SlaDeclarations({"sales_core": SLAS["sales_core"]}, {}))
+
+    assert (stage.products[0].state, stage.products[0].cause) == (SlaState.BREACHED, "max_age_exceeded")
+
+
+def test_overlapping_runs_are_dated_by_the_one_that_completed_last() -> None:
+    # Created later and finished first: the data is as fresh as the older run, which finished after it.
+    slow = DagsterRun("slow", "sales_core_pipeline", "SUCCESS", _hours_ago(40), _hours_ago(40), _hours_ago(2))
+    quick = DagsterRun("quick", "sales_core_pipeline", "SUCCESS", _hours_ago(35), _hours_ago(35), _hours_ago(30))
+    client = FakeDagster({"sales_core_pipeline": [quick, slow]})
+
+    stage = _compliance(client, SlaDeclarations({"sales_core": SLAS["sales_core"]}, {}))
+
+    assert (stage.products[0].state, stage.products[0].age) == (SlaState.COMPLIANT, timedelta(hours=2))

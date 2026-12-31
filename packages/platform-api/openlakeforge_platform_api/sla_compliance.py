@@ -29,7 +29,6 @@ from openlakeforge_platform_api.models import IntegrationStatus
 from openlakeforge_platform_api.pipeline_health import (
     PipelineEvaluation,
     at,
-    completed_at,
     last_success,
     read_stage_pipelines,
 )
@@ -124,11 +123,16 @@ def _state(pipeline: PipelineEvaluation) -> ScheduleState:
     return ScheduleState.RUNNING if pipeline.schedule.status == "RUNNING" else ScheduleState.STOPPED
 
 
+def _ended(pipeline: PipelineEvaluation) -> list[DagsterRun]:
+    """The runs with an end time: without one nothing says when a success's data was complete."""
+    return [run for run in pipeline.runs if run.ended_at is not None]
+
+
 def _successes(pipeline: PipelineEvaluation) -> tuple[SuccessfulRun, ...]:
     return tuple(
-        SuccessfulRun(at(run.started_at or run.created_at), at(run.ended_at or run.started_at or run.created_at))
-        for run in pipeline.runs
-        if run.status == "SUCCESS"
+        SuccessfulRun(at(run.started_at or run.created_at), at(run.ended_at))
+        for run in _ended(pipeline)
+        if run.status == "SUCCESS" and run.ended_at is not None
     )
 
 
@@ -137,10 +141,7 @@ def _ran_since(pipeline: PipelineEvaluation, due: datetime) -> bool:
 
 
 def _bare_evidence(pipeline: PipelineEvaluation) -> ProductEvidence:
-    latest = last_success(pipeline.runs)
-    return ProductEvidence(
-        _state(pipeline), last_success_at=completed_at(latest) if latest else None, successes=_successes(pipeline)
-    )
+    return ProductEvidence(_state(pipeline), successes=_successes(pipeline))
 
 
 def sla_evidence(pipeline: PipelineEvaluation, sla: ProductSla, now: datetime) -> ProductEvidence:
@@ -167,10 +168,9 @@ def sla_evidence(pipeline: PipelineEvaluation, sla: ProductSla, now: datetime) -
             else:
                 owed = due
     floor = _ready_floor(sla, now) if sla.ready_by and sla.timezone else None
-    latest = last_success(pipeline.runs)
+    latest = last_success(_ended(pipeline))
     return ProductEvidence(
         state,
-        last_success_at=completed_at(latest) if latest else None,
         successes=_successes(pipeline),
         owed_due=owed,
         availability_unobserved=unobserved,

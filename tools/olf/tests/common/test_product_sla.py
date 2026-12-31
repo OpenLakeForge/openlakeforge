@@ -347,3 +347,12 @@ def test_the_json_schema_accepts_a_positive_duration(duration: str) -> None:
     document["domains"][0]["products"][0]["sla"] = _with(freshness__maximumAge=duration)
 
     jsonschema.validate(document, schema)
+
+
+@pytest.mark.parametrize(
+    "value", ["P999999999999D", "P142857143W", "PT99999999999999999999H", "P36501D", f"PT{'9' * 5000}S"]
+)
+@pytest.mark.parametrize("field", ["freshness__maximumAge", "availability__gracePeriod"])
+def test_an_absurd_duration_is_the_contract_error_that_names_the_field(field: str, value: str) -> None:
+    with pytest.raises(LakehouseDescriptorError, match=rf"p\.sla\.{field.replace('__', chr(92) + '.')}: must be"):
+        parse_sla(_with(**{field: value}), where="p")
