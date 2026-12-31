@@ -175,7 +175,8 @@ def test_drift_reports_a_stale_tag_on_a_role_less_gold_table_whose_product_decla
     fake = _fake()
     deployer = _deploy(tmp_path, fake, monkeypatch)
     table = fake.entities["tables"][f"{GOLD}.order_revenue"]
-    table["tags"] = [{"tagFQN": "Tier.Tier2", "source": "Classification", "labelType": "Manual"}]
+    stale = {"tagFQN": "Tier.Tier2", "source": "Classification", "labelType": "Manual", "appliedBy": "olf-automation"}
+    table["tags"] = [stale]
 
     found = {item.fqn: item.detail for item in deployer.drift() if item.entity == "table"}
 

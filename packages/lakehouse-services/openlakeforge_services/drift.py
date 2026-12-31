@@ -28,7 +28,7 @@ from .governance_payloads import (
 )
 from .metadata_reconciler import MetadataConfig, MetadataReconciler
 from .openmetadata import fqn_part
-from .ownership import marker_of, patch_operations
+from .ownership import marker_of, patch_operations, tag_operations
 from .product_graph import consumes_from_drift
 
 MISSING = "missing"
@@ -195,9 +195,22 @@ def detect_drift(
         if "tags" in want.fields:
             missing, extra = olf_tag_differences(current, want.tags)
             if missing or extra:
-                parts = ([f"missing {', '.join(missing)}"] if missing else []) + (
-                    [f"extra {', '.join(extra)}"] if extra else []
-                )
+                # Read from the deploy's own patch, so the report never promises a removal the deploy will not make.
+                removed = {
+                    current["tags"][int(op["path"].rsplit("/", 1)[1])]["tagFQN"]
+                    for op in tag_operations(current, want.tags, reconciler.own_identity)
+                    if op["op"] == "remove"
+                }
+                kept = [tag for tag in extra if tag not in removed]
+                parts = [
+                    f"{label} {', '.join(tags)}"
+                    for label, tags in (
+                        ("missing", missing),
+                        ("extra", [tag for tag in extra if tag in removed]),
+                        ("not declared and kept by a deploy, remove by hand:", kept),
+                    )
+                    if tags
+                ]
                 fields.append(f"tags ({'; '.join(parts)})")
         if marker_of(current) is None:
             fields.append("olfManaged")

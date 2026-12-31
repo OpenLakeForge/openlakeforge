@@ -17,6 +17,7 @@ from openlakeforge_services import reports
 from openlakeforge_services.base import ServiceClientError
 from openlakeforge_services.governance_payloads import FRESHNESS_POLICY_PROPERTY, freshness_policy, sla_payload
 from openlakeforge_services.openmetadata import OpenMetadataClient, OpenMetadataError, OpenMetadataTransientError
+from openlakeforge_services.ownership import tag_ref
 from openlakeforge_services.superset import SupersetClient
 
 from olf.common import config, log
@@ -26,7 +27,12 @@ from olf.infra import access, k8s, superset, trino
 from olf.infra.contracts import CONTRACT_STAGE_ENV
 from olf.infra.e2e._shell import E2EConfig, E2EError, cfg_environ, kubectl, load_provider_contracts_or_raise
 from olf.infra.e2e._trino import product_gold_tables, stage_catalog_name
-from olf.infra.openmetadata._auth import admin_password, automation_token
+from olf.infra.openmetadata._auth import (
+    INGESTION_BOT_JWT_KEY,
+    INGESTION_BOT_SECRET,
+    admin_password,
+    automation_token,
+)
 from olf.infra.openmetadata._ingestion import JOB_NAME, run_trino_ingestion
 
 
@@ -206,10 +212,125 @@ def check_openmetadata_drift(cfg: E2EConfig) -> None:
         raise E2EError("OpenMetadata differs from Git after a clean deploy:\n" + "\n".join(i.line() for i in items))
 
 
+def _domain_tags(client: OpenMetadataClient, name: str) -> tuple[str, list[dict[str, Any]]]:
+    domain = client.request("GET", f"/api/v1/domains/name/{name}", params={"fields": "tags"})
+    return f"/api/v1/domains/{domain['id']}", list(domain.get("tags") or [])
+
+
+def _add_domain_tags(client: OpenMetadataClient, name: str, *fqns: str) -> None:
+    path, held = _domain_tags(client, name)
+    labels = [tag_ref(fqn) for fqn in fqns]
+    appends: list[dict[str, Any]] = [{"op": "add", "path": "/tags/-", "value": label} for label in labels]
+    create: list[dict[str, Any]] = [{"op": "add", "path": "/tags", "value": labels}]
+    client.request(
+        "PATCH",
+        path,
+        json_body=appends if held else create,
+        content_type="application/json-patch+json",
+    )
+
+
+def _remove_domain_tags(client: OpenMetadataClient, name: str, *fqns: str) -> None:
+    path, held = _domain_tags(client, name)
+    operations = [
+        {"op": "remove", "path": f"/tags/{index}"}
+        for index, tag in reversed(list(enumerate(held)))
+        if tag["tagFQN"] in fqns
+    ]
+    if operations:
+        client.request("PATCH", path, json_body=operations, content_type="application/json-patch+json")
+
+
+def _free_domains(held: Mapping[str, Iterable[Mapping[str, Any]]]) -> tuple[str, str] | None:
+    """Two domains the stale-tag check may tag, from each domain's labels; None without them.
+
+    A Tier added beside one a domain already holds would replace it, so a domain is free only when it holds no tag of
+    a classification the check adds there: Tier and PII on the first, Tier on the second.
+    """
+    used = {
+        name: {tag["tagFQN"].partition(".")[0] for tag in tags if tag.get("source", "Classification") != "Glossary"}
+        for name, tags in held.items()
+    }
+    first = next((name for name, found in used.items() if not found & {"Tier", "PII"}), None)
+    second = next((name for name, found in used.items() if name != first and "Tier" not in found), None)
+    return (first, second) if first is not None and second is not None else None
+
+
+def stale_tag_problems(first: Mapping[str, str], second: Mapping[str, str]) -> list[str]:
+    """What the redeploy got wrong on the two domains, each given as tag FQN -> `appliedBy`."""
+    problems = []
+    if "Tier.Tier4" in first:
+        problems.append("the Tier.Tier4 the automation bot added, which Git does not declare, is still there")
+    for held, tag in ((first, "PII.NonSensitive"), (second, "Tier.Tier5")):
+        if held.get(tag) != "ingestion-bot":
+            problems.append(
+                f"the {tag} ingestion-bot added has appliedBy {held.get(tag)!r}; it must stay, under that name"
+            )
+    return problems
+
+
+def check_openmetadata_stale_tag_removal(cfg: E2EConfig) -> None:
+    """A redeploy removes a tag the automation bot added and Git does not declare, and keeps another account's.
+
+    `ingestion-bot` plays the person: it exists with sign-in on and off, and for the rule it is only an identity
+    other than the deploy's. The removal rests on `appliedBy`: its tag on the first domain must still be recorded as
+    its own after the automation bot patched another tag of that domain, or a person's tag could pass for the
+    deploy's. Git declares no Tier on a domain, and only domains with no Tier are used, so each is left as found.
+    """
+    from olf.infra.openmetadata._drift import redeploy_writes
+
+    with openmetadata_client(cfg) as (client, token):
+        if not token:
+            log.warn("Skipping the stale-tag removal check: there is no automation bot.")
+            return
+        try:
+            pair = _free_domains(
+                {domain.name: _domain_tags(client, domain.name)[1] for domain in cfg.inventory.domains}
+            )
+            if pair is None:
+                log.warn(
+                    "Skipping the stale-tag removal check: it needs two domains with no Tier tag, one of them with no "
+                    "PII tag either, and will not replace a tag that is there."
+                )
+                return
+            log.step("Redeploying over tags of the automation bot and ingestion-bot; only the former's should go...")
+            first, second = pair
+            other_token = k8s.secret_value(
+                INGESTION_BOT_SECRET,
+                INGESTION_BOT_JWT_KEY,
+                cfg.platform_namespace,
+                kube_context=cfg.kube_context,
+                environ=cfg.environ,
+            )
+            other = OpenMetadataClient(client.base_url, token=other_token, session=client.session)
+            added: list[tuple[str, str]] = []
+            try:
+                for by, name, tag in (
+                    (other, first, "PII.NonSensitive"),
+                    (other, second, "Tier.Tier5"),
+                    (client, first, "Tier.Tier4"),
+                ):
+                    # Recorded first: a write that fails after the server applied it is still cleaned up.
+                    added.append((name, tag))
+                    _add_domain_tags(by, name, tag)
+                redeploy_writes(cfg_environ(cfg), client, project=_project(cfg))
+                held = [
+                    {tag["tagFQN"]: tag.get("appliedBy", "") for tag in _domain_tags(client, name)[1]} for name in pair
+                ]
+            finally:
+                for name, tag in added:
+                    _remove_domain_tags(client, name, tag)
+        except (OpenMetadataError, k8s.KubectlError) as exc:
+            raise E2EError(str(exc)) from exc
+    if problems := stale_tag_problems(*held):
+        raise E2EError("A redeploy did not remove exactly its own stale tags:\n" + "\n".join(problems))
+
+
 def check_openmetadata_redeploy_is_idempotent(cfg: E2EConfig) -> None:
     """Deploying the same revision again changes nothing: the deploy's reads find every owned field already in place."""
     from olf.infra.openmetadata._drift import redeploy_writes
 
+    check_openmetadata_stale_tag_removal(cfg)
     log.step("Redeploying OpenMetadata governance metadata, expecting no write...")
     with openmetadata_client(cfg) as (client, token):
         try:

@@ -74,7 +74,13 @@ class FakeOpenMetadata:
         self.ignored_paths: set[str] = set()
         # 2.x: while the approval workflow runs, only it may change a term's status.
         self.approval_workflow_suspended = False
+        # Who is signed in; the server records it on every tag label and lineage edge that account adds.
+        self.user = {"name": "olf-automation", "isBot": True}
         self._ids = 0
+
+    def _stamp(self, entity: dict) -> None:
+        for label in entity.get("tags") or []:
+            label.setdefault("appliedBy", self.user["name"])
 
     @property
     def writes(self) -> list[tuple[str, str]]:
@@ -129,6 +135,8 @@ class FakeOpenMetadata:
         route = path.partition("?")[0]
         if route == "/api/v1/system/config/jwks":
             return {}
+        if route == "/api/v1/users/loggedInUser":
+            return dict(self.user)
         if route == "/api/v1/governance/workflowDefinitions/name/GlossaryTermApprovalWorkflow":
             return {"name": "GlossaryTermApprovalWorkflow", "suspended": self.approval_workflow_suspended}
         if route == "/api/v1/governance/workflowDefinitions/name/GlossaryTermApprovalWorkflow/suspend":
@@ -188,7 +196,9 @@ class FakeOpenMetadata:
                 return {"code": 409, "message": "already exists"}
             domains = [self.entities["domains"][name] for name in json_body.get("domains", [])]
             refs = [{"id": d["id"], "type": "domain", "fullyQualifiedName": d["fullyQualifiedName"]} for d in domains]
-            return self.seed(collection, fqn, {**json_body, **({"domains": refs} if refs else {})})
+            created = self.seed(collection, fqn, {**json_body, **({"domains": refs} if refs else {})})
+            self._stamp(created)
+            return created
         if method == "PATCH":
             entity = next(
                 e
@@ -210,6 +220,9 @@ class FakeOpenMetadata:
                 if "/tags" in op["path"] and "value" in op:
                     labels = op["value"] if isinstance(op["value"], list) else [op["value"]]
                     assert all(set(t) == {"tagFQN", "source", "labelType", "state"} for t in labels), "bad tag label"
+                    op = copy.deepcopy(op)
+                    for label in op["value"] if isinstance(op["value"], list) else [op["value"]]:
+                        label["appliedBy"] = self.user["name"]  # only the labels this patch writes
                 *parents, leaf = op["path"].strip("/").split("/")
                 node: Any = entity
                 for key in parents:
@@ -228,6 +241,14 @@ class FakeOpenMetadata:
                     node.append(copy.deepcopy(op["value"]))
                 else:
                     node[leaf] = copy.deepcopy(op["value"])
+            for constraint in entity.get("tableConstraints") or []:
+                # As 2.1.2 does on update: by column, each referred column moving with its own.
+                referred = constraint.get("referredColumns")
+                if referred and len(referred) == len(constraint["columns"]):
+                    pairs = sorted(zip(constraint["columns"], referred, strict=True))
+                    constraint["columns"], constraint["referredColumns"] = map(list, zip(*pairs, strict=True))
+                else:
+                    constraint["columns"] = sorted(constraint["columns"])
             by_id = {e["id"]: e for e in self.entities.get("glossaryTerms", {}).values()}
             for relation in entity.get("relatedTerms") or []:
                 # 1.13.6 keeps a relation on both terms and returns the related term's FQN in the reference.

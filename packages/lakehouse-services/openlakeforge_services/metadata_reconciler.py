@@ -6,6 +6,7 @@ import time
 import urllib.parse
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 from openlakeforge_core.governance import EntityRef
@@ -67,6 +68,13 @@ class MetadataReconciler:
         if self.client.token:  # the automation bot's, set by the caller
             return
         self.client.login(self.config.admin_email, self.config.admin_password)
+
+    @cached_property
+    def own_identity(self) -> str:
+        """The signed-in bot's name, as `appliedBy` and `createdBy` record it; "" for a person's account, whose
+        record cannot tell the deploy's writes from that person's, so nothing is removed under it."""
+        user = self.client.request("GET", "/api/v1/users/loggedInUser")
+        return str(user["name"]) if user.get("isBot") else ""
 
     def wait_for_openmetadata(self) -> None:
         last_error = None
@@ -227,13 +235,14 @@ class MetadataReconciler:
         *,
         fields: str = "extension",
         extension: Mapping[str, Any] | None = None,
-        tags: Sequence[str] = (),
+        tags: Sequence[str] | None = None,
     ) -> Mapping[str, Any]:
         """Create the entity with its marker, then PATCH what differs; nothing when equal.
 
         `create` is the full creation body; `owned` is what OLF keeps in step afterwards, in the shape a read
-        returns, `extension` the custom properties beside the marker, and `tags` the tag FQNs the entity must
-        hold (tags of other classifications stay). A 409 on create means the crawler or a concurrent deploy got
+        returns, `extension` the custom properties beside the marker, and `tags` the classification tag FQNs
+        the entity must hold (see `tag_operations` for what is removed), or None when its tags are not managed.
+        A 409 on create means the crawler or a concurrent deploy got
         there first, so it is patched. After a write the entity is read back: OpenMetadata answers 200 to a
         field it ignores (`lifecycleStage`), so a 200 alone is not taken as success.
         """
@@ -250,7 +259,13 @@ class MetadataReconciler:
             if current is None:
                 raise OpenMetadataError(f"OpenMetadata refused to create {collection} {fqn!r} and does not hold it.")
         desired = {**owned, "extension": {**self._marker, **(extension or {})}}
-        operations = patch_operations(current, desired) + tag_operations(current, tags)
+        own = self.own_identity if tags is not None else ""
+
+        def differences(entity: Mapping[str, Any]) -> list[dict[str, Any]]:
+            tag_changes = [] if tags is None else tag_operations(entity, tags, own)
+            return patch_operations(entity, desired) + tag_changes
+
+        operations = differences(current)
         if not operations:
             return current
         sla_only = all(_is_sla_path(op["path"]) for op in operations)
@@ -261,7 +276,7 @@ class MetadataReconciler:
             content_type="application/json-patch+json",
         )
         stored = self.lookup(collection, fqn, fields) or {}
-        ignored = sorted({op["path"] for op in patch_operations(stored, desired) + tag_operations(stored, tags)})
+        ignored = sorted({op["path"] for op in differences(stored)})
         if existed and sla_only and ignored and all(_is_sla_path(path) for path in ignored):
             # 1.13.6's data product updater records no change for `sla`, so a patch that changes only it can be
             # dropped. Only an entity that already existed, whose differences before the write were all under `/sla`
@@ -376,18 +391,18 @@ class MetadataReconciler:
         self.reconcile("databaseSchemas", schema_fqn, payload, owned, fields="domains,extension")
         self._ensured_schema_fqns.add(schema_fqn)
 
-    def ensure_table(self, schema_fqn: str, name: str, tags: Sequence[str] = ()) -> None:
+    def ensure_table(self, schema_fqn: str, name: str, tags: Sequence[str] | None = None) -> None:
         """Register a table the stage's pipelines write, so tags and asset links exist before its lineage (ADR 0007).
 
         POST, not PUT: an upsert with no columns would delete the ones ingestion found, so an existing table is left
-        alone, apart from the marker and `tags` patched on."""
+        alone, apart from the marker and `tags` (None on a table OLF does not tag, as in Silver)."""
         self.require_stage_scoped(schema_fqn, "table")
         self.reconcile(
             "tables",
             f"{schema_fqn}.{name}",
             {"name": name, "databaseSchema": schema_fqn, "columns": []},
             {},
-            fields="extension,tags" if tags else "extension",
+            fields="extension" if tags is None else "extension,tags",
             tags=tags,
         )
 

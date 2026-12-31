@@ -51,7 +51,9 @@ descriptions under that stage's root and sets a domain on the
 `<domain>_silver` and `<product>_gold` schemas, which its tables inherit. A
 product's assets are attached once the crawl has found them; its Silver inputs
 appear as lineage. Every entity it creates or manages is marked `olfManaged`, an
-existing entity is changed only in the fields OLF owns, and nothing is deleted
+existing entity is changed only in the fields OLF owns, and no entity is deleted.
+A tag or a metric lineage edge that Git no longer declares is removed only when
+OpenMetadata records the deploy's own bot as its author
 ([metadata ownership](../guides/operations/metadata-ownership.md)). Enforced by:
 `MetadataReconciler` in
 `packages/lakehouse-services/openlakeforge_services/metadata_reconciler.py`.
@@ -231,3 +233,5 @@ and `tools/olf/tests/infra/test_openmetadata_ingestion.py`.
   link.
 - 2026-12-18 (#1554): `deploy-metadata` suspends the glossary term approval
   workflow.
+- 2026-12-30 (#1504): D4: stale tags and metric lineage the deploy's bot wrote are
+  removed.

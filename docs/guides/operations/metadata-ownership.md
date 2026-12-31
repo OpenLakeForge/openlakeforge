@@ -17,8 +17,25 @@ only the fields in the middle column and leaves the rest alone.
 | Storage service and containers | display name, S3 region and endpoint; container `description` | everything else |
 
 Columns come from the crawl of Polaris, or of Trino on AWS Glue, lineage from the pipelines' OpenLineage events, and
-quality results from the quality writer (ADR 0007). A deploy never deletes: an entity removed from Git stays in OpenMetadata until someone
-removes it by hand.
+quality results from the quality writer (ADR 0007). A deploy never deletes an entity: one removed from Git stays in
+OpenMetadata until someone removes it by hand.
+
+## Tags and lineage a deploy removes
+
+Besides the fields above, a deploy removes these when Git no longer declares them and OpenMetadata records them as
+written by the account the deploy signs in with, the `olf-automation` bot:
+
+- `Tier`, `DataSensitivity` and `GoldRole` tags on domains, data products and Gold tables;
+- glossary tags on metrics;
+- lineage edges from a table to a metric.
+
+Everything else stays, including what a person added. Where Git declares a different tag of one of those three
+classifications, a deploy still replaces the old one, whoever added it.
+
+A label or edge recorded as `admin`, or with no record, is never removed. Before the bot existed on stacks without
+sign-in, a deploy there wrote as `admin`, so what was already stale then stays: remove it from the entity's page in
+OpenMetadata (a lineage edge from the metric's Lineage tab). The drift report lists such a tag as `not declared and kept
+by a deploy`; it does not list a glossary tag or an edge a deploy keeps.
 
 ## Table and column descriptions
 
@@ -60,7 +77,7 @@ e2e (`olf infra e2e run --env local`) runs it after a deploy and fails if the re
 | --- | --- |
 | `missing` | Declared in Git, absent in OpenMetadata, for example a table the crawl has not found yet |
 | `stale` | Carries `olfManaged`, no longer declared in Git (renamed or removed) |
-| `changed` | An owned field differs from Git, including a human edit (the next deploy overwrites it), a data product that does not hold every table of its Gold schema (the next deploy attaches them), a domain, data product or Gold table missing a `Tier`, `DataSensitivity` or `GoldRole` tag Git declares, or holding one of those classifications' tags Git does not (a person's tags of any other classification, and glossary tags, are never reported), a data product missing a `consumesFrom` edge (the next deploy adds them), and a data product moved to another domain (a deploy never moves it; see the repair steps) |
+| `changed` | An owned field differs from Git, including a human edit (the next deploy overwrites it), a data product that does not hold every table of its Gold schema (the next deploy attaches them), a domain, data product or Gold table missing a `Tier`, `DataSensitivity` or `GoldRole` tag Git declares, or holding one of those classifications' tags Git does not (a person's tags of any other classification, and glossary tags on anything but a metric, are never reported as extra), a metric holding a glossary tag or a lineage edge the next deploy removes, a data product missing a `consumesFrom` edge (the next deploy adds them), and a data product moved to another domain (a deploy never moves it; see the repair steps) |
 | `unresolved` | A reference cannot be resolved, for example a data product whose domain does not exist |
 
 Domains and data products are shared by every stage, so they report under stage `shared`. Today's report covers
@@ -81,7 +98,7 @@ deploy warns about it and the report leaves it out.
    the dependency and a deploy never removes an edge. Remove it from the data
    product's page in OpenMetadata, or restore the `ref()` if it was dropped by
    mistake.
-5. `changed`, `tags (extra …)`: a deploy replaces a tag only within a classification Git declares, so it never
-   clears an extra `Tier`, `DataSensitivity` or `GoldRole` tag that Git no longer declares at all. Remove the tag
-   from the entity's page in OpenMetadata, or restore the declaration in `lakehouse_code/governance.yml`.
+5. `changed`, `tags (not declared and kept by a deploy, remove by hand: …)`: the tag is not recorded as the
+   deploy's (see [what a deploy removes](#tags-and-lineage-a-deploy-removes)). Remove it from the entity's page in
+   OpenMetadata, or declare it in `lakehouse_code/governance.yml`.
 6. A table registered under the wrong schema: delete it in the UI, then rerun `deploy-metadata`.
