@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Chart 1 — Cluster Pod Census. Verified via `helm template` with the
-project's own values files and Terraform modules: 35 pods at rest for the
+project's own values files and Terraform modules: 33 pods at rest for the
 Full preset with DEV and PROD and identity on, on the default two-worker kind
-cluster (26 Deployments, 7 StatefulSets, 2 DaemonSet pods).
+cluster (24 Deployments, 7 StatefulSets, 2 DaemonSet pods).
 Dagster, Superset and Trino repeat per stage; the icons show one stage's pods."""
 
 from pathlib import Path
@@ -33,10 +33,9 @@ c.icon(686, ROW1 + IY1, "sts", "volume", label2="maxVolumes 32")
 c.icon(510, ROW1 + IY2, "sts", "filer", label2=":8888")
 c.icon(686, ROW1 + IY2, "deploy", "s3 gateway", label2=":8333")
 
-c.box(792, ROW1, 350, 258, "Superset — 6 pods (3 per stage)", color="platform", fill="#FFFFFF")
-c.icon(880, ROW1 + IY1, "deploy", "node", label2=":8088")
-c.icon(1056, ROW1 + IY1, "deploy", "worker", label2="celery, solo pool")
-c.icon(880, ROW1 + IY2, "sts", "redis", label2="cache + queue")
+c.box(792, ROW1, 350, 258, "Superset — 4 pods (2 per stage)", color="platform", fill="#FFFFFF")
+c.icon(968, ROW1 + IY1, "deploy", "node", label2=":8088")
+c.icon(968, ROW1 + IY2, "sts", "redis", label2="cache")
 
 # --- Row 2 ---
 c.box(52, ROW2, 350, 180, "OpenMetadata — 2 pods", color="platform", fill="#FFFFFF")
@@ -57,7 +56,7 @@ c.badge(
     ROW2,
     164,
     380,
-    ["35 pods", "at steady state", "", "26 Deployments", "7 StatefulSets", "2 DaemonSet pods"],
+    ["33 pods", "at steady state", "", "24 Deployments", "7 StatefulSets", "2 DaemonSet pods"],
     color="control",
 )
 
@@ -91,7 +90,7 @@ c.box(
     ROW3,
     1090,
     470,
-    "Ephemeral workloads — created on demand, never part of the 35",
+    "Ephemeral workloads — created on demand, never part of the 33",
     color="ephemeral",
     fill="#FAF6FC",
     dashed=True,

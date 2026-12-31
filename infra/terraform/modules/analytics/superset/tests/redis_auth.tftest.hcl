@@ -1,4 +1,4 @@
-# Superset's Redis holds the cache, the Celery queue and query results, and
+# Superset's Redis holds the cache and query results, and
 # the AWS and Azure roots render no NetworkPolicy in front of it, so it
 # requires a password. The password is generated in-cluster into the
 # credentials Secret, never into values or Terraform state.

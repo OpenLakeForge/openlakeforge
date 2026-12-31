@@ -71,7 +71,7 @@ resource "helm_release" "superset" {
   version   = var.chart_version
   namespace = var.namespace
 
-  # Keep Terraform aligned with the web, worker, Redis, and init hook readiness
+  # Keep Terraform aligned with the web, Redis, and init hook readiness
   # reported by Helm.
   wait            = true
   timeout         = 900
@@ -114,7 +114,7 @@ resource "helm_release" "superset" {
       }
 
       # The AWS and Azure roots render no NetworkPolicy, so Redis, which holds
-      # the cache, the Celery queue and query results, requires a password.
+      # the cache and query results, requires a password.
       # The subchart puts it in REDIS_PASSWORD, which Kubernetes expands in
       # the args; redis-server runs directly because the subchart's start
       # script is Bitnami-specific.

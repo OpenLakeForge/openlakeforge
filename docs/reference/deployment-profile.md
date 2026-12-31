@@ -586,7 +586,6 @@ demo data, `main` 5120c3b0, sampled every 5 minutes for 25 hours on
 | Dagster webserver, per stage | 100m, 256Mi | 10m / 12m | 133 / 142 MiB |
 | Dagster daemon, per stage | 100m, 256Mi | 27m / 34m | 183 / 217 MiB |
 | Superset web, per stage | 100m, 384Mi | 1m / 1m | 211 / 217 MiB |
-| Superset worker, per stage | 150m, 640Mi | 91m / 113m | 402 / 598 MiB |
 | Superset Redis, per stage | 25m, 64Mi | 10m / 13m | 16 / 24 MiB |
 | OpenMetadata | 250m, 1Gi | 16m / 28m | 982 / 1000 MiB |
 | OpenSearch | 100m, 1280Mi | 9m / 14m | 952 / 969 MiB |
@@ -611,6 +610,9 @@ demo data, `main` 5120c3b0, sampled every 5 minutes for 25 hours on
 - The run was mostly idle: each product ran once in DEV and on its schedule in
   PROD, and nobody queried or browsed for long. A 5-minute sample misses short
   peaks and start-up.
+- The run also had a Superset Celery worker in each stage (150m and 640Mi
+  requested, 91m mean CPU, 402 MiB typical). Nothing gave it work, so it no
+  longer runs.
 - The samples predate OpenMetadata 2.1, Superset 7.0.0rc3 and later portal and
   platform API releases. The new requests were not measured again.
 - The CPU requests are above the p95, because a pod's start needs more than
@@ -620,9 +622,59 @@ demo data, `main` 5120c3b0, sampled every 5 minutes for 25 hours on
   peak, taken before its readiness probe was made cheaper. To lower it, measure
   the code server again under load.
 - Polaris keeps 200m of CPU: its JVM has started too slowly on a busy node.
-- In total, Full with DEV and PROD requests 3.5 CPUs and 13.6 GiB for its
-  long-running pods, and 4.3 CPUs and 15.1 GiB with one `small` run pod and one
-  Floe Job. `kube-system` and the one-off Jobs of a deploy come on top.
+- In total, Full with DEV and PROD requests 3.1 CPUs and 12.3 GiB for its
+  long-running pods, with one log collector, and 3.9 CPUs and 13.8 GiB with one
+  `small` run pod and one Floe Job. `kube-system` and the one-off Jobs of a
+  deploy come on top.
+
+#### Services that stay running
+
+Slim is the default of `olf init`, and Full is one line away (`spec.preset`).
+No service is scaled to zero or stopped for quiet hours: nothing in front of a
+service can start it when a request, a query or a schedule arrives, so the
+caller would fail instead of waiting. The table lists the services of the Full
+preset; the memory and CPU of each are in
+[Requests against measured use](#requests-against-measured-use).
+
+| Service | Verdict | Reason |
+| --- | --- | --- |
+| Trino coordinator | Stays running | Nothing can wake it for a query, and dbt, Superset and OpenMetadata would fail while it starts. A `slim` stage with `analytics` and `governance` off and other [engines](#specqueryengine-and-speccomputeengine) deploys none. |
+| Dagster webserver | Stays running | Serves the runs, and `olf` and the platform API launch and read them through it. |
+| Dagster daemon | Stays running | Schedules and sensors need it. |
+| Dagster code server | Stays running | Schedules and sensors are evaluated in it. |
+| Superset web | Can be left out | `analytics: false` leaves it out. |
+| Superset Redis | Can be left out | Holds Superset's cache, so it goes with Superset. |
+| OpenMetadata | Can be left out | Lineage from runs, the quality reconciler and the platform API read or write it at any time. `governance: false` on every stage leaves it out. |
+| OpenSearch | Can be left out | OpenMetadata's search, so it goes with OpenMetadata. |
+| OpenMetadata ingestion | Runs only when needed | Already runs only as a Job. |
+| Polaris | Stays running | Every engine and job reaches the tables through it. On `aws`, AWS Glue replaces it. |
+| PostgreSQL | Stays running | Holds the metadata of Dagster, Polaris, Superset and OpenMetadata. On `aws`, Amazon RDS replaces it. |
+| SeaweedFS (master, volume, filer, S3 gateway) | Stays running | Holds the tables. Not deployed where the object store is the provider's or your own. |
+| Traefik | Can be left out | Deployed only with `spec.access`; every route goes through it. |
+| cert-manager (controller, cainjector, webhook) | Can be left out | Deployed only with `spec.access`; issues and renews certificates. |
+| Portal | Can be left out | The landing page, deployed only with `spec.access`. |
+| Platform API | Can be left out | Deployed only with `spec.access`; it answers requests at any time. |
+| Dex | Can be left out | Deployed only with `spec.identity.issuer: github`; a sign-in can arrive at any time. |
+| oauth2-proxy | Can be left out | Deployed only with `spec.identity`; checks every request to a protected route. |
+| Prometheus and kube-state-metrics | Can be left out | `spec.observability.metrics.enabled: false` leaves them out. A stopped one records nothing. |
+| Log collector | Stays running | Archives pod logs as they are written; finished pods are deleted. |
+
+OpenSearch is configured for a small team: a single node, a 1 GiB maximum heap
+and no persistent volume. It comes back empty after a restart, and
+`olf infra deploy` then runs OpenMetadata's search reindex from what
+PostgreSQL holds.
+
+#### Superset without a Celery worker
+
+Superset runs no Celery worker, because alerts, reports, thumbnails, global
+async queries and per-database async queries are off. The chart's worker
+Deployment stays at zero replicas, and Redis stays for the web pod's cache.
+
+Importing a report bundle sets `allow_run_async: false` on its database. If an
+Administrator turns on **Asynchronous query execution** for a database in
+Superset, SQL Lab queries on it are queued and never run: they stay pending.
+Turn the setting off again. An import of a bundle that uses the database also
+turns it off.
 
 ### `spec.maintenance.engine`
 

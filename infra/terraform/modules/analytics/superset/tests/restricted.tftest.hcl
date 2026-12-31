@@ -62,6 +62,15 @@ run "chart_pods_run_restricted" {
   }
 }
 
+run "no_celery_worker_runs" {
+  command = plan
+
+  assert {
+    condition     = yamldecode(helm_release.superset.values[0]).supersetWorker.replicas.replicaCount == 0
+    error_message = "nothing gives a Superset Celery worker work, so the chart must run none"
+  }
+}
+
 run "oidc_copy_job_runs_restricted" {
   command = plan
 
