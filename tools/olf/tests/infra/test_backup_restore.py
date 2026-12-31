@@ -396,6 +396,8 @@ def test_a_store_secret_that_cannot_open_the_client_stops_restore_before_any_res
 
     monkeypatch.setattr(restore_cmd, "_build_context", lambda *_a, **_k: context)
     monkeypatch.setattr(restore_cmd, "applied_runtime_environment", runtime)
+    engine = SimpleNamespace(require_published_platform_api_image=lambda: None)
+    monkeypatch.setattr(restore_cmd, "_build_engine", lambda *_a, **_k: engine)
     monkeypatch.setattr(_restore, "open_store", refused)
     monkeypatch.setattr(_restore, "restore", lambda *_a, **_k: pytest.fail("a restore step ran"))
     monkeypatch.setenv("OLF_BACKUP_PASSPHRASE", "pw")
@@ -404,6 +406,32 @@ def test_a_store_secret_that_cannot_open_the_client_stops_restore_before_any_res
 
     assert result.exit_code != 0
     assert "refused the key" in result.output
+
+
+def test_an_unpublished_platform_api_image_stops_restore_before_the_data_is_replaced(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from types import SimpleNamespace
+
+    from olf.common.deployment.errors import DeploymentPreconditionError
+    from olf.common.profile import Provider
+    from olf.infra.backup import _restore
+    from olf.infra.commands import restore as restore_cmd
+
+    context = SimpleNamespace(provider=Provider.LOCAL, topology=SimpleNamespace(storage_endpoint=None))
+
+    def unpublished() -> None:
+        raise DeploymentPreconditionError("the platform API image is not published")
+
+    engine = SimpleNamespace(require_published_platform_api_image=unpublished)
+    monkeypatch.setattr(restore_cmd, "_build_context", lambda *_a, **_k: context)
+    monkeypatch.setattr(restore_cmd, "_build_engine", lambda *_a, **_k: engine)
+    monkeypatch.setattr(_restore, "restore", lambda *_a, **_k: pytest.fail("a restore step ran"))
+
+    result = CliRunner().invoke(app, ["infra", "restore", "--from", str(tmp_path)])
+
+    assert result.exit_code != 0
+    assert "is not published" in result.output
 
 
 def test_backup_addresses_the_cluster_its_foundation_made(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

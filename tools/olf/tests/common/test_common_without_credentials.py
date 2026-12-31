@@ -33,9 +33,9 @@ from olf.common.tooling import resolver
 REPO_ROOT = Path(__file__).resolve().parents[4]
 CLUSTER_OR_CLOUD = {"kubectl", "helm", "kind", "aws", "az", "gcloud", "eksctl", "kubelogin"}
 PROFILE = "openlakeforge.yaml"
-# Commands whose job is to fetch public release artefacts, which the common row of ADR 0020 allows; the guard
-# refuses the download, and they fail on that, never on a credential.
-FETCHES_PUBLIC_RELEASES = {("toolchain", "install")}
+# Commands whose job is to fetch public release artefacts, or to ask anonymously whether one is published, which the
+# common row of ADR 0020 allows; the guard refuses the connection, and they fail on that, never on a credential.
+FETCHES_PUBLIC_RELEASES = {("toolchain", "install"), ("release", "workflow", "platform-api-image")}
 
 
 def _common_paths() -> list[tuple[str, ...]]:

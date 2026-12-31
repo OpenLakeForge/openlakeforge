@@ -21,7 +21,13 @@ _MOVED = {
     "kubernetes_version": "spec.cluster.kubernetes_version",
     "resource_group_name": "spec.provider.account.resource_group",
     "create_resource_group": "spec.provider.account.create_resource_group",
-    "node_vm_size": "AZURE_NODE_VM_SIZE",
+    "node_vm_size": "spec.cluster.nodes.type",
+    "node_os_disk_size_gb": "spec.cluster.nodes.disk_gb",
+    "node_count": "spec.cluster.nodes.count",
+    "node_instance_types": "spec.cluster.nodes.type",
+    "node_desired_size": "spec.cluster.nodes.count",
+    "node_min_size": "spec.cluster.nodes.min",
+    "node_max_size": "spec.cluster.nodes.max",
     "location": "spec.provider.region",
 }
 _UNSUPPORTED = (
@@ -33,7 +39,6 @@ _UNSUPPORTED = (
     "gold_bucket_name",
     "ops_bucket_name",
     "rds_instance_class",
-    "node_os_disk_size_gb",
     "acr_sku",
     "dns_prefix",
 )

@@ -84,11 +84,11 @@ carry CPU, memory, worker, heap, timeout or volume quantities; only
 cloud products the operator buys (D13; #1932). A size moves Helm values and run
 pods' environment, never a `ProjectRevision` or the project image. On
 `scaleway` and `ovhcloud` the largest enabled stage's `query.size` also selects
-the foundation's nodes, so a size change can replace the node pool; there is no
-separate cluster size. [Sizes and
+the foundation's nodes where `spec.cluster.nodes` names none, so a size change
+can replace the node pool; there is no separate cluster size. [Sizes and
 rejections](../reference/deployment-profile.md#specquery-and-specstorage).
 Enforced by: `validate_deployment_profile` in `tools/olf/olf/common/profile.py`
-and `load_node_pool` in `tools/olf/olf/common/node_sizes.py`.
+and `resolve_nodes` in `tools/olf/olf/common/node_sizes.py`.
 
 **D7. A storage volume only grows.** Before any mutation, `olf` refuses a
 size below a claim's current request, and a larger size when the claim's
@@ -162,9 +162,10 @@ same platform. There is no generic override (`helm_values`, `tfvars`): a need
 that recurs gets a typed field. Developer-only variables (`PLATFORM_API_IMAGE`,
 `BUILD_*_IMAGE`, `*_IMAGE_PLATFORM`) stay out of the profile, and `olf profile
 resolve`, `olf infra deploy` and `olf infra plan` report any that are set. The
-project-code image tag belongs to the ProjectRevision (ADR 0012). Still to
-build: `spec.cluster.nodes` (#1932), `spec.images` (#1934) and
-`spec.scheduling` (#1936). Enforced, for what is built, by:
+project-code image tag belongs to the ProjectRevision (ADR 0012). The node
+pool variables `spec.cluster.nodes` replaced are refused on a foundation deploy
+and plan. Still to build: `spec.images` (#1934) and `spec.scheduling` (#1936).
+Enforced, for what is built, by:
 `tools/olf/olf/common/profile.py`, `developer_overrides.py` and
 `tools/olf/tests/common/test_developer_overrides.py`.
 
@@ -174,8 +175,8 @@ build: `spec.cluster.nodes` (#1932), `spec.images` (#1934) and
   mutation; lifecycle commands consume it, not flags.
 - The local and s3-cloud (Scaleway, OVHcloud) roots give each stage its own
   Trino at its own size (ADR 0019 D8); AWS and Azure render one shared Trino.
-  The node pool of Scaleway and OVHcloud follows the largest enabled stage's
-  size.
+  On Scaleway and OVHcloud, a node type or count that `spec.cluster.nodes` does
+  not set follows the largest enabled stage's size.
 - Every `query.size` is one coordinator; workers wait for coordinator network
   flows and fault-tolerant execution (#324). `medium` and `large` are
   provisional until measured.
@@ -257,3 +258,4 @@ build: `spec.cluster.nodes` (#1932), `spec.images` (#1934) and
 - 2026-12-29: D1: those settings moved to `maintenance.yml` (ADR 0005).
 - 2026-12-30 (#2214): Consequences: Scaleway and OVHcloud run one Trino per
   stage.
+- 2026-12-31: D6, D13: `spec.cluster.nodes` is built on the four clouds.

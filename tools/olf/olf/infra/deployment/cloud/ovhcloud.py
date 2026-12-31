@@ -24,7 +24,7 @@ from openlakeforge_core.stages import StageName
 from olf.common import log
 from olf.common.deployment.env_settings import env as _env
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.node_sizes import load_node_pool
+from olf.common.node_sizes import resolve_nodes
 from olf.common.profile import BUCKET_LAYERS, bucket_name
 from olf.common.tooling.toolkit import Toolkit
 from olf.infra.deployment.cloud.backend import FoundationFacts, api_access_variables, pinned_kubernetes_version
@@ -101,15 +101,14 @@ class OvhcloudBackend(S3CloudBackend):
 
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         topology = config.context.topology
-        # The largest stage's Trino size picks the pool: nothing else scales.
-        pool = load_node_pool(config.context.paths.distribution_root, self.scope, topology.query_size)
+        nodes = resolve_nodes(config.context.paths.distribution_root, topology)
         return {
             "ovh_endpoint": _env(environ, "OVH_ENDPOINT", "ovh-eu"),
             "service_name": environ["OVH_CLOUD_PROJECT_SERVICE"],
             "region": str(topology.region),
             "cluster_name": f"k8s-{topology.profile_name}",
-            "flavor_name": pool.node_type,
-            "node_count": str(pool.node_count),
+            "flavor_name": str(nodes["type"].value),
+            "node_count": str(nodes["count"].value),
             **pinned_kubernetes_version(config),
             **api_access_variables(config),
         }

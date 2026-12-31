@@ -20,7 +20,7 @@ from olf.common.deployment.context import (
 )
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.access import access_variables, require_platform_api_image
+from olf.infra.deployment.cloud.access import access_variables, pinned_platform_api_image, require_platform_api_image
 from olf.infra.deployment.cloud.backend import CloudBackend, FoundationFacts
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.state import deployment_state_backend
@@ -75,6 +75,9 @@ class S3CloudBackend(CloudBackend):
         tools.kubectl.apply_from_manifest(
             json.dumps(manifest), context=facts.kube_context, kubeconfig=config.paths.kubeconfig_path, env=env
         )
+
+    def platform_api_image(self, config: CloudDeploymentConfig) -> str | None:
+        return pinned_platform_api_image(config.context.paths.distribution_root, self._environ)
 
     def platform_apply_variables(self, config: CloudDeploymentConfig, facts: FoundationFacts) -> dict[str, str]:
         variables = self._platform_variables(config, facts)

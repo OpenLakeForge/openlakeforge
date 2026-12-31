@@ -119,3 +119,16 @@ run "tags_reach_the_group_the_registry_and_the_cluster" {
     error_message = "the resource group, the registry and the cluster all carry the profile's tags"
   }
 }
+
+run "the_default_pool_can_be_rotated_for_a_new_size" {
+  command = plan
+
+  plan_options {
+    target = [azurerm_kubernetes_cluster.this]
+  }
+
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.default_node_pool[0].temporary_name_for_rotation == "systemtmp"
+    error_message = "without a temporary pool name the provider refuses a VM size or disk change"
+  }
+}

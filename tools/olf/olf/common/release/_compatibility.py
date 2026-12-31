@@ -150,8 +150,11 @@ def render_compatibility_matrix(catalog: dict[str, Any], repo_root: str | Path =
     lines.append("")
     lines.append("| Image | Reference |")
     lines.append("| --- | --- |")
-    for name, reference in sorted(images.items()):
-        lines.append(f"| {name} | `{reference}` |")
+    rows = {name: f"`{reference}`" for name, reference in images.items()}
+    # Only a release's catalog carries this digest: a checkout deploys the image named after its own sources.
+    rows.setdefault("platform_api", "built from this commit's sources (`platform-api:src-<hash>`)")
+    for name, reference in sorted(rows.items()):
+        lines.append(f"| {name} | {reference} |")
     lines.append("")
 
     lines.append("## Cloud services (deployment targets)")

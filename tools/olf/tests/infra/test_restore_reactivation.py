@@ -51,6 +51,8 @@ def platform(monkeypatch: pytest.MonkeyPatch) -> _Platform:
         def __init__(self, ctx: SimpleNamespace) -> None:
             self.provider = SimpleNamespace(context=ctx)
 
+        def require_published_platform_api_image(self) -> None: ...
+
         def deploy(self, phase: DeploymentPhase) -> None:
             state.phases.append(phase)
             if phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):

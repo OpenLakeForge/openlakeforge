@@ -10,7 +10,16 @@ from _tooling_support import RecordedCall, RecordingRunner, _fail, _ok, _toolkit
 
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import CommandExecutionError, DeploymentPreconditionError
-from olf.common.profile import DeploymentProfile, Preset, Provider, ProviderSpec, StageName, StageSpec, resolve_topology
+from olf.common.profile import (
+    DeploymentProfile,
+    NodesSpec,
+    Preset,
+    Provider,
+    ProviderSpec,
+    StageName,
+    StageSpec,
+    resolve_topology,
+)
 from olf.common.tooling.process import CommandResult
 from olf.infra.deployment.cloud.azure import AzureBackend
 from olf.infra.deployment.cloud.backend import FoundationFacts
@@ -48,7 +57,6 @@ class _Azure:
         return CommandResult(argv=(), returncode=0 if self.reachable else 1, stdout="", stderr="", duration_seconds=0)
 
 
-_VM = {"AZURE_NODE_VM_SIZE": "Standard_D4s_v5"}
 _CIDRS = ("203.0.113.0/24",)
 
 
@@ -71,7 +79,7 @@ def _config(
             stages=(StageSpec(name=StageName.DEV),),
         )
     )
-    topology = replace(topology, api_access_cidrs=cidrs)
+    topology = replace(topology, api_access_cidrs=cidrs, nodes=NodesSpec(type="Standard_D4s_v5"))
     context = DeploymentContext.azure(repo_root=tmp_path, profile=profile, topology=topology)
     return CloudDeploymentConfig.from_environment({}, context=context)
 
@@ -95,8 +103,8 @@ def test_foundation_apply_and_destroy_variables_are_identical(tmp_path: Path) ->
     config = _config(tmp_path)
     backend = AzureBackend()
 
-    apply_vars = backend.foundation_apply_variables(config, _VM)
-    destroy_vars = backend.foundation_destroy_variables(config, _VM)
+    apply_vars = backend.foundation_apply_variables(config, {})
+    destroy_vars = backend.foundation_destroy_variables(config, {})
 
     assert apply_vars == destroy_vars
     assert apply_vars == {
@@ -359,18 +367,18 @@ def test_profile_tags_reach_the_foundation_as_a_map_and_absent_tags_pass_none(tm
     plain = _config(tmp_path)
     tagged = with_tags(plain, {"owner": "data-platform", "cost-center": "4410"})
 
-    assert "tags" not in AzureBackend().foundation_apply_variables(plain, _VM)
-    variables = AzureBackend().foundation_apply_variables(tagged, _VM)
+    assert "tags" not in AzureBackend().foundation_apply_variables(plain, {})
+    variables = AzureBackend().foundation_apply_variables(tagged, {})
     assert json.loads(variables["tags"]) == {"owner": "data-platform", "cost-center": "4410"}
 
 
 def test_resource_group_is_refused_when_neither_the_profile_nor_tfvars_names_one(tmp_path: Path) -> None:
     with pytest.raises(DeploymentPreconditionError, match=r"spec\.provider\.account\.resource_group"):
-        AzureBackend().foundation_apply_variables(_config(tmp_path, group=None), _VM)
+        AzureBackend().foundation_apply_variables(_config(tmp_path, group=None), {})
 
 
 def test_create_resource_group_true_reaches_the_foundation(tmp_path: Path) -> None:
-    variables = AzureBackend().foundation_apply_variables(_config(tmp_path, create=True), _VM)
+    variables = AzureBackend().foundation_apply_variables(_config(tmp_path, create=True), {})
 
     assert variables["create_resource_group"] == "true"
 
@@ -415,9 +423,9 @@ def test_state_guard_refuses_a_create_resource_group_that_disagrees_with_the_sta
 
     if refused:
         with pytest.raises(DeploymentPreconditionError, match=r"spec\.provider\.account\.create_resource_group"):
-            AzureBackend().check_foundation_state(config, tools, environ=_VM, env={})
+            AzureBackend().check_foundation_state(config, tools, environ={}, env={})
     else:
-        AzureBackend().check_foundation_state(config, tools, environ=_VM, env={})
+        AzureBackend().check_foundation_state(config, tools, environ={}, env={})
 
 
 def test_destroy_is_refused_when_the_state_owns_the_group_and_the_profile_says_it_does_not(tmp_path: Path) -> None:
@@ -430,18 +438,13 @@ def test_destroy_is_refused_when_the_state_owns_the_group_and_the_profile_says_i
             _config(tmp_path, create=False),
             _toolkit(runner),
             AzureBackend(_Azure()),
-            environ=_VM,
+            environ={},
             env={},
         )
 
     assert not any("destroy" in call.argv for call in runner.calls)
 
 
-def test_node_vm_size_is_required_from_the_environment(tmp_path: Path) -> None:
-    with pytest.raises(DeploymentPreconditionError, match="AZURE_NODE_VM_SIZE"):
-        AzureBackend().foundation_apply_variables(_config(tmp_path), {})
-
-
 def test_the_api_allowlist_is_required(tmp_path: Path) -> None:
     with pytest.raises(DeploymentPreconditionError, match=r"spec\.cluster\.api_access_cidrs"):
-        AzureBackend().foundation_apply_variables(_config(tmp_path, cidrs=()), _VM)
+        AzureBackend().foundation_apply_variables(_config(tmp_path, cidrs=()), {})

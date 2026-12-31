@@ -9,15 +9,21 @@ from pathlib import Path
 from olf.common.deployment.context import identity_variables
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.project_code import release_stamped_image
+from olf.common.source_images import platform_api_source_image
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 
-# The catalog pins the published platform API image (components.images.platform_api); this overrides it.
+# Overrides the platform API image olf would deploy.
 PLATFORM_API_IMAGE_ENV = "PLATFORM_API_IMAGE"
 
 
 def pinned_platform_api_image(distribution_root: Path, environ: Mapping[str, str]) -> str | None:
-    """`PLATFORM_API_IMAGE`, else the catalog pin, which is bumped after each release (ADR 0021, decision 1)."""
-    return environ.get(PLATFORM_API_IMAGE_ENV) or release_stamped_image(distribution_root, "platform_api")
+    """`PLATFORM_API_IMAGE`, else the digest a release stamped into its catalog, else in a source checkout the image
+    named after its sources (ADR 0021, decision 1)."""
+    return (
+        environ.get(PLATFORM_API_IMAGE_ENV)
+        or release_stamped_image(distribution_root, "platform_api")
+        or platform_api_source_image(distribution_root)
+    )
 
 
 def access_variables(config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
@@ -57,5 +63,5 @@ def require_platform_api_image(config: CloudDeploymentConfig, variables: Mapping
         return
     raise DeploymentPreconditionError(
         f"spec.access deploys the platform API, but no image is named: set {PLATFORM_API_IMAGE_ENV}. "
-        "The catalog has no pin (components.images.platform_api in release/component-catalog.yaml)."
+        "No release stamped one into the catalog, and no source checkout is there whose sources could name one."
     )

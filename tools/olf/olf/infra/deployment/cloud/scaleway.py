@@ -21,10 +21,15 @@ import yaml
 from olf.common import log
 from olf.common.deployment.context import bucket_variables
 from olf.common.deployment.errors import DeploymentPreconditionError
-from olf.common.node_sizes import load_node_pool
+from olf.common.node_sizes import resolve_nodes
 from olf.common.terraform_state import backend_credentials, bucket_exists, scaleway_key_principal
 from olf.common.tooling.toolkit import Toolkit
-from olf.infra.deployment.cloud.backend import FoundationFacts, api_access_variables, pinned_kubernetes_version
+from olf.infra.deployment.cloud.backend import (
+    FoundationFacts,
+    api_access_variables,
+    pinned_kubernetes_version,
+    refuse_node_variables,
+)
 from olf.infra.deployment.cloud.config import CloudDeploymentConfig
 from olf.infra.deployment.cloud.s3_cloud import S3CloudBackend
 from olf.infra.deployment.cloud.state import init_terraform
@@ -33,7 +38,6 @@ from olf.infra.s3 import count_object_versions, s3_client
 
 API = "https://api.scaleway.com"
 OPERATOR_SECRET_NAME = "scaleway-operator"
-MIN_ROOT_VOLUME_GB = 20  # Kapsule's minimum root disk
 REQUIRED_ENV = ("SCW_ACCESS_KEY", "SCW_SECRET_KEY", "SCW_DEFAULT_PROJECT_ID", "SCW_DEFAULT_ORGANIZATION_ID")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -58,27 +62,26 @@ class ScalewayBackend(S3CloudBackend):
     def foundation_state_resource_addr(self) -> str:
         return "scaleway_k8s_cluster.this"
 
+    def foundation_apply_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
+        refuse_node_variables(environ, {"SCW_ROOT_VOLUME_GB": "disk_gb"})
+        return super().foundation_apply_variables(config, environ)
+
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         topology = config.context.topology
-        # The largest stage's Trino size picks the pool: nothing else scales.
-        pool = load_node_pool(config.context.paths.distribution_root, self.scope, topology.query_size)
+        nodes = resolve_nodes(config.context.paths.distribution_root, topology)
         variables = {
             "region": topology.region or "",
             "project_id": environ["SCW_DEFAULT_PROJECT_ID"],
             "cluster_name": f"k8s-{topology.profile_name}",
             "private_network_name": f"pn-{topology.profile_name}",
-            "node_type": pool.node_type,
-            "node_count": str(pool.node_count),
+            "node_type": str(nodes["type"].value),
+            "node_count": str(nodes["count"].value),
             **pinned_kubernetes_version(config),
             **api_access_variables(config),
         }
         # Unset keeps Kapsule's default root disk, so an existing pool is not replaced.
-        if root_volume := environ.get("SCW_ROOT_VOLUME_GB"):
-            if not root_volume.isdigit() or int(root_volume) < MIN_ROOT_VOLUME_GB:
-                raise DeploymentPreconditionError(
-                    f"SCW_ROOT_VOLUME_GB must be a whole number of at least {MIN_ROOT_VOLUME_GB}, got {root_volume!r}"
-                )
-            variables["root_volume_size_gb"] = root_volume
+        if disk_gb := nodes["disk_gb"].value:
+            variables["root_volume_size_gb"] = str(disk_gb)
         if tags := topology.tags:
             variables["tags"] = json.dumps([f"{key}={value}" for key, value in tags.items()])
         return variables

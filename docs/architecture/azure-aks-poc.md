@@ -33,9 +33,9 @@ Foundation configuration:
   profile (`spec.provider.account`, `spec.provider.region`,
   `spec.cluster.api_access_cidrs`), see the
   [profile reference](../reference/deployment-profile.md#specprovider).
-- Node VM size: `AZURE_NODE_VM_SIZE`.
+- Node VM size: `spec.cluster.nodes.type`.
 - AKS cluster: `aks-openlakeforge-poc`
-- Node pool size: 3 nodes
+- Node pool size: 3 nodes, or `spec.cluster.nodes.count`
 - ACR name: `openlakeforgepoc<random_suffix>`
 
 The [Azure guide](../guides/cloud/deploy-to-azure.md#3-configure-the-resource-group-and-nodes)

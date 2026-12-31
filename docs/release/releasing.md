@@ -302,6 +302,11 @@ bundle all depend on it, so a release cannot publish while a scan fails.
 | Trivy `image` | Every image pinned in `release/component-catalog.yaml` | Only when the catalog changes | Yes |
 | Trivy `image` | The `project-code` and `superset` images, scanned before they are tagged, signed or attested | No | Yes |
 
+The platform API image is not pinned in the catalog. A release scans the one it
+builds before tagging it, and `platform-api-image.yml` does the same for the
+image of each merge to `main`
+([images/platform-api](../../images/platform-api/README.md)).
+
 Secret scanning reads the checked-out tree, not git history; GitHub secret
 scanning covers pushed history.
 

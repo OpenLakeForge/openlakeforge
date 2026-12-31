@@ -188,6 +188,11 @@ class LocalProvider:
             except github_app.GitHubConnectError as exc:
                 raise DeploymentPreconditionError(str(exc)) from exc
 
+    def platform_api_image(self) -> str | None:
+        from olf.infra.deployment.local import platform
+
+        return platform.platform_api_variables(self.config).get("platform_api_image")
+
     def platform_up(self) -> None:
         from olf.infra.deployment.local import platform
 
