@@ -15,6 +15,22 @@ from olf.common.tooling.terraform import declares_remote_backend
 from olf.common.tooling.toolkit import Toolkit
 
 
+def resource_address(resource: Mapping[str, Any], instance: Mapping[str, Any]) -> str:
+    """The Terraform address of one instance of a resource as the state file records it."""
+    base = ".".join(part for part in (resource.get("module"), resource["type"], resource["name"]) if part)
+    key = instance.get("index_key")
+    return base if key is None else f"{base}[{json.dumps(key)}]"
+
+
+def read_platform_state(paths: DeploymentPaths, tools: Toolkit, *, env: Mapping[str, str]) -> str | None:
+    """The platform state as JSON; None without a local state file. A remote root has to be initialized."""
+    # A local state is read as a file: `terraform state pull` and `push` take no `-state=`.
+    if declares_remote_backend(paths.platform_terraform_dir):
+        return tools.terraform.state_pull(paths.platform_terraform_dir, env=env)
+    state_path = paths.platform_state_path
+    return state_path.read_text() if state_path.is_file() else None
+
+
 def drop_null_identities(state: Mapping[str, Any]) -> list[str]:
     """Remove, in place, every stored `kubernetes_*` identity whose fields are all null; returns their addresses.
 
@@ -29,15 +45,13 @@ def drop_null_identities(state: Mapping[str, Any]) -> list[str]:
     for resource in state.get("resources", []):
         if resource.get("mode") != "managed" or not resource["type"].startswith("kubernetes_"):
             continue
-        base = ".".join(part for part in (resource.get("module"), resource["type"], resource["name"]) if part)
         for instance in resource.get("instances", []):
             identity = instance.get("identity")
             if not isinstance(identity, dict) or any(value is not None for value in identity.values()):
                 continue
             del instance["identity"]
             instance.pop("identity_schema_version", None)
-            key = instance.get("index_key")
-            dropped.append(base if key is None else f"{base}[{json.dumps(key)}]")
+            dropped.append(resource_address(resource, instance))
     return dropped
 
 
@@ -45,13 +59,9 @@ def repair_null_identities(paths: DeploymentPaths, tools: Toolkit, *, env: Mappi
     """Run it after `terraform init` and before anything that refreshes the whole platform root."""
     state_path = paths.platform_state_path
     platform_dir = paths.platform_terraform_dir
-    # A local state is read as a file: `terraform state pull` and `push` take no `-state=`.
     remote = declares_remote_backend(platform_dir)
-    if remote:
-        state_text = tools.terraform.state_pull(platform_dir, env=env)
-    elif state_path.is_file():
-        state_text = state_path.read_text()
-    else:
+    state_text = read_platform_state(paths, tools, env=env)
+    if state_text is None:
         return
     state = json.loads(state_text or "{}")
     dropped = drop_null_identities(state)

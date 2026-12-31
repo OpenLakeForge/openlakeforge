@@ -9,11 +9,15 @@ command environment, or `KUBE_CONTEXT` gets baked in empty.
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from _cloud_support import FakeCloudBackend, FoundationStateRunner
+from _tooling_support import RecordingRunner
+from _tooling_support import _toolkit as _recording_toolkit
 
 from olf.common.deployment.context import DeploymentContext
 from olf.common.deployment.errors import DeploymentPreconditionError
@@ -583,3 +587,87 @@ def test_platform_down_with_an_empty_foundation_state_reaches_the_facts_as_befor
 
     assert not any(c.argv[2:3] == ["apply"] for c in runner.calls)
     assert order == ["facts(outputs_restored=False)", "platform_down"]
+
+
+def _dead_api_provider(tmp_path: Path, state: str | None) -> tuple[CloudProvider, FoundationStateRunner]:
+    # kubectl answers with no context at all, so the reachability check fails; the cloud and Terraform answer.
+    runner = FoundationStateRunner(["fake_cluster.this"], outputs_present=True)
+    config = _config(tmp_path)
+    config.paths.foundation_state_path.parent.mkdir(parents=True, exist_ok=True)
+    config.paths.foundation_state_path.write_text("{}")
+    if state is not None:
+        config.paths.platform_state_path.parent.mkdir(parents=True, exist_ok=True)
+        config.paths.platform_state_path.write_text(state)
+    provider = CloudProvider.create(
+        config, FakeCloudBackend(scope="scaleway"), toolkit=_recording_toolkit(runner), environ={}
+    )
+    provider.__dict__["_base_env"] = {}
+    return provider, runner
+
+
+def _resource(kind: str, attributes: dict[str, str], mode: str = "managed") -> dict[str, object]:
+    return {"mode": mode, "type": kind, "name": "this", "instances": [{"attributes": attributes}]}
+
+
+def _destroyed(runner: RecordingRunner) -> bool:
+    return any(c.argv[0] == "terraform" and "destroy" in c.argv for c in runner.calls)
+
+
+def test_a_destroy_with_a_dead_api_names_the_command_and_the_cloud_resources_left(tmp_path: Path) -> None:
+    resources = [
+        _resource("scaleway_object_bucket", {"name": "acme-bronze", "id": "fr-par/acme-bronze"}),
+        _resource("scaleway_iam_policy", {"id": "policy-id", "description": "secret-description"}),
+        _resource("scaleway_iam_api_key", {"id": "SCWACCESSKEY", "secret_key": "secret-value"}),
+        _resource("kubernetes_secret_v1", {"id": "olf-dev/secret-object"}),
+        _resource("random_password", {"id": "secret-random", "result": "secret-result"}),
+        _resource("scaleway_account_project", {"name": "looked-up"}, mode="data"),
+    ]
+    provider, runner = _dead_api_provider(tmp_path, json.dumps({"resources": resources}))
+
+    with pytest.raises(DeploymentPreconditionError) as raised:
+        provider.platform_down()
+
+    message = str(raised.value)
+    assert "does not answer, although the cloud still has the cluster" in message
+    assert "nothing was changed" in message
+    assert "olf infra destroy --provider scaleway --phase foundation --force" in message
+    assert "scaleway_object_bucket acme-bronze" in message
+    assert "scaleway_iam_policy policy-id" in message
+    assert "scaleway_iam_api_key at scaleway_iam_api_key.this" in message
+    assert "Load balancers and volumes that the cluster itself created are not in that state" in message
+    for hidden in ("secret", "SCWACCESSKEY", "looked-up", "kubernetes_", "random_"):
+        assert hidden not in message
+    assert not _destroyed(runner)
+
+
+@pytest.mark.parametrize("state", [None, "not json"])
+def test_a_destroy_with_a_dead_api_and_an_unreadable_platform_state_still_says_what_to_run(
+    tmp_path: Path, state: str | None
+) -> None:
+    provider, runner = _dead_api_provider(tmp_path, state)
+
+    with pytest.raises(DeploymentPreconditionError) as raised:
+        provider.platform_down()
+
+    message = str(raised.value)
+    assert "does not answer" in message
+    assert "--phase foundation --force" in message
+    assert "could not be read" in message
+    assert not _destroyed(runner)
+
+
+@pytest.mark.parametrize("read", [lambda provider: provider.env, lambda provider: provider.status()])
+def test_outside_a_destroy_a_dead_api_keeps_its_message(tmp_path: Path, read: Callable) -> None:
+    provider, _ = _dead_api_provider(tmp_path, None)
+
+    with pytest.raises(DeploymentPreconditionError, match="Run the foundation phase before applying"):
+        read(provider)
+
+
+def test_a_forced_foundation_destroy_with_a_dead_api_reaches_terraform_destroy(tmp_path: Path) -> None:
+    provider, runner = _dead_api_provider(tmp_path, None)
+
+    provider.foundation_down(force=True)
+
+    assert _destroyed(runner)
+    assert not any(c.argv[0] == "kubectl" for c in runner.calls)
