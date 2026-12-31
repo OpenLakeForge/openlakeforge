@@ -34,9 +34,7 @@ def checkout(tmp_path: Path) -> Path:
             shutil.copy(ROOT / path, tmp_path / path)
     (tmp_path / ".git").mkdir()
     changelog = tmp_path / "CHANGELOG.md"
-    changelog.write_text(
-        changelog.read_text().replace("## [Unreleased]\n", "## [Unreleased]\n\n- Something new.\n", 1)
-    )
+    changelog.write_text(changelog.read_text().replace("## [Unreleased]\n", "## [Unreleased]\n\n- Something new.\n", 1))
     return tmp_path
 
 
@@ -62,9 +60,7 @@ def _check(root: Path) -> tuple[bool, str]:
 
 
 @pytest.mark.parametrize(("version", "package", "flag"), [(BETA, "b1", " --prerelease allow"), (FINAL, "", "")])
-def test_prepare_leaves_a_release_that_passes_the_check(
-    checkout: Path, version: str, package: str, flag: str
-) -> None:
+def test_prepare_leaves_a_release_that_passes_the_check(checkout: Path, version: str, package: str, flag: str) -> None:
     changed = _prepare(checkout, version)
 
     ok, report = _check(checkout)
@@ -141,8 +137,11 @@ def test_prepare_fails_and_restores_when_a_third_party_pin_moves(checkout: Path)
         ("packages/query-gateway/pyproject.toml", "openlakeforge-core[oidc]==", "openlakeforge-core[oidc]>="),
         ("docs/guides/promote-dev-to-prod.md", f"deploy-stage@v{CURRENT}", "deploy-stage@v0.0.1"),
         ("docs/get-started/quickstart.md", "uv tool install", "uv tool upgrade"),
-        ("packages/platform-api/uv.lock", 'name = "openlakeforge-core"\nversion = "', 'name = "openlakeforge-core"\n'
-         'version = "9'),
+        (
+            "packages/platform-api/uv.lock",
+            'name = "openlakeforge-core"\nversion = "',
+            'name = "openlakeforge-core"\nversion = "9',
+        ),
         ("CHANGELOG.md", f"## [{CURRENT}] - ", "## [0.0.1] - "),
     ],
 )

@@ -29,7 +29,7 @@ def _order(version: str) -> tuple[tuple[int, ...], int, int]:
 def _date_changelog(text: str, version: str, today: datetime.date) -> str:
     match = _UNRELEASED.search(text)
     body = match.group("body").strip("\n") if match else ""
-    if not any(line.strip() and not line.startswith("###") for line in body.splitlines()):
+    if match is None or not any(line.strip() and not line.startswith("###") for line in body.splitlines()):
         raise ReleaseError("CHANGELOG.md has nothing under '## [Unreleased]' to release")
     section = f"## [Unreleased]\n\n## [{version}] - {today.isoformat()}\n\n{body}\n\n"
     return text[: match.start()] + section + text[match.end() :]
@@ -60,7 +60,7 @@ def prepare_release(root: Path, version: str, *, today: datetime.date, lock: Cal
     after = dict(before)
     after["CHANGELOG.md"] = _date_changelog(before["CHANGELOG.md"], version, today)
     for place in VERSION_PLACES:
-        after[place.path], count = place.pattern.subn(lambda _, new=place.render(version): new, after[place.path])
+        after[place.path], count = place.pattern.subn(place.render(version), after[place.path])
         if count != place.count:
             raise ReleaseError(f"{place.path}: expected {place.count} of {place.template.strip()!r}, found {count}")
 
