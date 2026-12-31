@@ -62,6 +62,7 @@ def test_foundation_up_calls_preflight_apply_kubeconfig_and_reachability_in_orde
         "check_foundation_state",
         "resolve_foundation_facts",
         "update_kubeconfig",
+        "require_nodes_schedulable",
     ]
     assert runner.calls[0].argv[-1] == "init"
     apply_call = next(c for c in runner.calls if c.argv[2:3] == ["apply"])
@@ -399,7 +400,7 @@ def test_foundation_down_refreshes_the_outputs_a_partial_destroy_dropped_before_
     assert _verbs(runner).index("apply") < _verbs(runner).index("destroy")
     assert backend.calls.index("foundation_destroy_variables") < backend.calls.index("resolve_foundation_facts")
     assert any("namespace" in c.argv for c in runner.calls)
-    assert backend.calls[-1] == "after_foundation_destroy"
+    assert "after_foundation_destroy" in backend.calls
 
 
 def test_foundation_down_runs_no_refresh_when_the_outputs_are_present(tmp_path: Path) -> None:
@@ -439,7 +440,7 @@ def test_foundation_down_destroys_what_is_left_when_the_cluster_already_left_the
     assert "resolve_foundation_facts" not in backend.calls
     assert not any("namespace" in c.argv for c in runner.calls)
     assert backend.calls[0] == "preflight"
-    assert backend.calls[-1] == "after_foundation_destroy"
+    assert "after_foundation_destroy" in backend.calls
 
 
 def test_foundation_down_stops_when_the_state_read_fails_instead_of_skipping_the_namespace_guard(
@@ -470,7 +471,7 @@ def test_foundation_down_destroys_what_is_left_when_the_refresh_drops_the_cluste
     assert len(_refreshes(runner)) == 1
     assert "destroy" in _verbs(runner)
     assert "resolve_foundation_facts" not in backend.calls
-    assert backend.calls[-1] == "after_foundation_destroy"
+    assert "after_foundation_destroy" in backend.calls
 
 
 def test_foundation_down_is_a_no_op_for_an_empty_state_and_for_data_sources_only(tmp_path: Path) -> None:
@@ -514,3 +515,18 @@ def test_a_foundation_destroy_releases_the_address_a_stopped_deploy_left(tmp_pat
     released = next(i for i, c in enumerate(commands) if "delete service traefik -n olf-system" in c)
     destroyed = next(i for i, c in enumerate(commands) if c.startswith("terraform") and " destroy " in c)
     assert released < destroyed
+
+
+def test_the_leftover_report_is_the_last_thing_a_foundation_destroy_prints(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class _Reporting(FakeCloudBackend):
+        def report_foundation_leftovers(self, config, *, env):
+            print("leftover report")
+
+    config = _config(tmp_path)
+    runner = _ScriptedRunner(rules=[(lambda argv: "state" in argv, _ok())], default=_ok())
+
+    foundation.foundation_down(config, _toolkit(runner), _Reporting(scope="aws"), environ={}, env={}, force=True)
+
+    assert capsys.readouterr().out.strip().splitlines()[-1] == "leftover report"
