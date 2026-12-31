@@ -15,14 +15,6 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
-## [Unreleased]
-
-### Changed
-
-- CPU and memory requests of the platform's services follow measured use: with Full DEV and PROD the CPU requests
-  drop from 5.7 to 3.5 CPUs ([table](docs/reference/deployment-profile.md#requests-against-measured-use)). The next
-  deploy restarts these services.
-
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in
