@@ -15,16 +15,6 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
-## [Unreleased]
-
-### Changed
-
-- The `olf-automation` bot is now created on stacks without sign-in too, at the
-  next `olf infra deploy`, and deploys and drift reports use it instead of
-  `admin`. The `admin` login keeps working. Its password is the one in Secret
-  `openmetadata-admin`: a deploy now sets it back if it was changed in the UI,
-  where it failed before.
-
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in
