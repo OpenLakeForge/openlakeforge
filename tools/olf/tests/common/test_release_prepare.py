@@ -27,14 +27,11 @@ def _tracked(pattern: str) -> list[str]:
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
-    """The files a release reads and writes, with something left to release."""
-    paths = {place.path for place in _version_places.VERSION_PLACES}
-    paths |= {f"{project}/uv.lock" for project in _version_places.LOCK_PROJECTS}
-    paths |= {"CHANGELOG.md", "docs/reference/compatibility-matrix.md"}
-    for path in paths:
-        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(ROOT / path, tmp_path / path)
-    shutil.copytree(ROOT / "infra/terraform", tmp_path / "infra/terraform", ignore=shutil.ignore_patterns(".terraform"))
+    """A copy of the tracked tree, so that the whole release check runs on it, with something left to release."""
+    for path in _tracked("."):
+        if not path.startswith("docs/assets/") and (ROOT / path).is_file():
+            (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / path, tmp_path / path)
     (tmp_path / ".git").mkdir()
     changelog = tmp_path / "CHANGELOG.md"
     changelog.write_text(
@@ -59,8 +56,9 @@ def _snapshot(root: Path) -> dict[str, bytes]:
     return {str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}
 
 
-def _check(root: Path):
-    return _readiness._check_release_version(root, load_catalog(root / CATALOG))
+def _check(root: Path) -> tuple[bool, str]:
+    report = _readiness.run_release_check(root)
+    return report.ok, report.render()
 
 
 @pytest.mark.parametrize(("version", "package", "flag"), [(BETA, "b1", " --prerelease allow"), (FINAL, "", "")])
@@ -69,9 +67,8 @@ def test_prepare_leaves_a_release_that_passes_the_check(
 ) -> None:
     changed = _prepare(checkout, version)
 
-    assert _check(checkout).ok, _check(checkout).detail
-    matrix = _readiness._check_compatibility_matrix_up_to_date(checkout, load_catalog(checkout / CATALOG))
-    assert matrix.ok, matrix.detail
+    ok, report = _check(checkout)
+    assert ok, report
     pep440 = f"{_MAJOR}.0.0{package}"
     readme = (checkout / "README.md").read_text()
     assert f'uv tool install "openlakeforge=={pep440}" --python 3.12{flag}\n' in readme
@@ -88,7 +85,8 @@ def test_a_final_release_after_a_beta_drops_the_prerelease_flag(checkout: Path) 
 
     _prepare(checkout, FINAL)
 
-    assert _check(checkout).ok, _check(checkout).detail
+    ok, report = _check(checkout)
+    assert ok, report
     assert "--python 3.12 --prerelease allow" not in (checkout / "README.md").read_text()
 
 
@@ -149,15 +147,16 @@ def test_prepare_fails_and_restores_when_a_third_party_pin_moves(checkout: Path)
     ],
 )
 def test_release_check_names_a_hand_broken_file(checkout: Path, path: str, old: str, new: str) -> None:
-    assert _check(checkout).ok, _check(checkout).detail
+    ok, report = _check(checkout)
+    assert ok, report
     text = (checkout / path).read_text()
     assert old in text
     (checkout / path).write_text(text.replace(old, new, 1))
 
-    result = _check(checkout)
+    ok, report = _check(checkout)
 
-    assert not result.ok
-    assert path in result.detail
+    assert not ok
+    assert path in report
 
 
 def test_every_package_version_and_pin_of_ours_is_a_known_place() -> None:
