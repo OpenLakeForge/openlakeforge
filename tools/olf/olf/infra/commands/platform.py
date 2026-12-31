@@ -130,6 +130,7 @@ def apply(
     selected = _phase(phase)
     try:
         if selected is DeploymentPhase.ALL:
+            engine.require_current_superset_image()  # before the foundation creates anything that costs money
             for item in (DeploymentPhase.FOUNDATION, DeploymentPhase.PREFETCH, DeploymentPhase.PLATFORM):
                 engine.deploy(item)
         else:

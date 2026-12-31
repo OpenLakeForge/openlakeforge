@@ -7,6 +7,7 @@ import yaml
 
 from olf.common.release import _readiness
 from olf.common.release._manifest import load_catalog
+from olf.common.release._stamp import stamp_superset_image
 
 ROOT = Path(__file__).parents[4]
 
@@ -169,7 +170,7 @@ def test_check_image_source_pins_flags_edited_source_without_repin(tmp_path: Pat
     result = _readiness._check_image_source_pins(root, catalog)
     assert not result.ok
     assert "superset" in result.detail
-    assert "republish" in result.detail
+    assert "image_sources_pending" in result.detail
 
 
 def test_check_image_source_pins_ignores_a_readme_edit(tmp_path: Path) -> None:
@@ -210,6 +211,64 @@ def test_check_image_source_pins_flags_an_entry_without_a_fingerprint_scheme(tmp
     assert not result.ok
     assert "no fingerprint scheme" in result.detail
     assert "trino" in result.detail
+
+
+def _changed_source(tmp_path: Path) -> tuple[Path, dict, str, str]:
+    """A checkout whose superset source moved on from the recorded pin: (root, catalog, recorded, current)."""
+    root, catalog = _superset_source_checkout(tmp_path)
+    recorded = catalog["components"]["image_sources"]["superset"]
+    (root / "images/superset/other_module.py").write_text("import trino_settings\n")
+    current = _readiness._image_source_fingerprint(root, "superset", {"superset_base": _SUPERSET_BASE_REF})
+    return root, catalog, recorded, current
+
+
+def test_check_image_source_pins_passes_when_the_change_is_recorded_as_pending(tmp_path: Path) -> None:
+    root, catalog, _recorded, current = _changed_source(tmp_path)
+
+    refused = _readiness._check_image_source_pins(root, catalog)
+    assert not refused.ok
+    assert f"'superset: {current}' under components.image_sources_pending" in refused.detail
+
+    catalog["components"]["image_sources_pending"] = {"superset": current}
+    result = _readiness._check_image_source_pins(root, catalog)
+    assert result.ok, result.detail
+
+
+@pytest.mark.parametrize(
+    ("pending", "changed", "reason"),
+    [
+        ("sha256:" + "c" * 64, True, "does not match"),
+        ("sha256:" + "c" * 64, False, "does not match"),
+        ("recorded", True, "nothing is pending"),
+        ("recorded", False, "nothing is pending"),
+        (None, True, "does not match"),
+    ],
+)
+def test_check_image_source_pins_flags_a_pending_entry_that_is_not_the_unpublished_source(
+    tmp_path: Path, pending: str | None, changed: bool, reason: str
+) -> None:
+    if changed:
+        root, catalog, _recorded, _current = _changed_source(tmp_path)
+    else:
+        root, catalog = _superset_source_checkout(tmp_path)
+    if pending == "recorded":
+        pending = catalog["components"]["image_sources"]["superset"]
+    catalog["components"]["image_sources_pending"] = {"superset": pending}
+
+    result = _readiness._check_image_source_pins(root, catalog)
+
+    assert not result.ok
+    assert reason in result.detail
+
+
+def test_check_image_source_pins_flags_a_pending_entry_without_a_fingerprint_scheme(tmp_path: Path) -> None:
+    root, catalog = _superset_source_checkout(tmp_path)
+    catalog["components"]["image_sources_pending"] = {"trino": "sha256:" + "a" * 64}
+
+    result = _readiness._check_image_source_pins(root, catalog)
+
+    assert not result.ok
+    assert "image_sources_pending entries with no fingerprint scheme: trino" in result.detail
 
 
 def test_image_source_fingerprint_ignores_pycache(tmp_path: Path) -> None:
@@ -678,11 +737,9 @@ def test_the_release_pins_every_image_it_builds_where_a_deploy_reads_it(tmp_path
     """0.9.0 nearly shipped a new Superset image that its own package did not deploy."""
     jobs = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())["jobs"]
     built = [entry["image"] for entry in jobs["build"]["strategy"]["matrix"]["include"]]
-    script = next(
-        step["run"]
-        for step in jobs["python-packages"]["steps"]
-        if step.get("name") == "Pin the published images in the payload"
-    ).replace("${{ needs.prepare.outputs.version }}", "9.9.9")
+    steps = {step.get("name"): step.get("run", "") for step in jobs["python-packages"]["steps"]}
+    script = steps["Pin the published images in the payload"].replace("${{ needs.prepare.outputs.version }}", "9.9.9")
+    assert "stamp-superset" in steps["Pin the published Superset image in the payload"]
     for folder in ("infra", "images"):
         shutil.copytree(ROOT / folder, tmp_path / folder, ignore=shutil.ignore_patterns(".terraform", "*.tfstate*"))
     (tmp_path / "release").mkdir()
@@ -694,6 +751,7 @@ def test_the_release_pins_every_image_it_builds_where_a_deploy_reads_it(tmp_path
         (tmp_path / f"artifacts/{image}.digest.txt").write_text(reference)
 
     subprocess.run(["bash", "-c", script], cwd=tmp_path, check=True)
+    stamp_superset_image(tmp_path, f"ghcr.io/openlakeforge/openlakeforge/superset:9.9.9@{digests['superset']}")
 
     catalog = load_catalog(tmp_path / "release/component-catalog.yaml")
     expected = load_catalog(ROOT / "release/component-catalog.yaml")

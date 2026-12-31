@@ -28,6 +28,8 @@ class _FakeEngine:
         self.kubernetes_upgrade: str | None = None
         self.doctor_items: tuple = ()
 
+    def require_current_superset_image(self) -> None: ...
+
     def deploy(self, phase):
         self.deploy_calls.append(phase)
         if self.raise_on_deploy is not None:

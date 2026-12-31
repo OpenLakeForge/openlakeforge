@@ -271,6 +271,20 @@ def _write_release_cache_metadata(directory: Path, *, tag: str, repo_slug: str) 
     (directory / _RELEASE_CACHE_METADATA).write_text(json.dumps({"repo": repo_slug, "tag": tag}, sort_keys=True) + "\n")
 
 
+@workflow_app.command("stamp-superset")
+def stamp_superset(
+    reference: str = typer.Argument(..., help="The image this release built: <repository>:<version>@sha256:<digest>."),
+) -> None:
+    """Pin the published Superset image into this checkout, before the distribution is built from it."""
+    from olf.common.release._manifest import ReleaseError
+    from olf.common.release._stamp import stamp_superset_image
+
+    try:
+        stamp_superset_image(config.repo_root(), reference)
+    except ReleaseError as exc:
+        raise typer.Exit(code=fail(str(exc))) from exc
+
+
 @workflow_app.command("require-green-main")
 def require_green_main(
     repo_slug: str = typer.Option(..., "--repo", help="GitHub owner/repository to inspect."),
