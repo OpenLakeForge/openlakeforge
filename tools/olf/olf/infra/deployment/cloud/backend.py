@@ -215,5 +215,9 @@ class CloudBackend(Protocol):
     def forward_base_targets(self) -> tuple[ForwardTarget, ...]:
         """Infra port-forward targets present unconditionally (trino, plus Azure's seaweedfs/polaris)."""
 
+    def forward_base_namespace(self, config: CloudDeploymentConfig) -> str:
+        """Where `forward_base_targets` run: the shared namespace unless a root runs them per stage."""
+        return config.context.shared_namespace
+
     def artifact_transport(self) -> str:
         """`--via` mode for artifact revision activation/upload: 'direct' or 'port-forward'."""

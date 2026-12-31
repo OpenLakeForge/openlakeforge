@@ -462,7 +462,6 @@ def bootstrap_from_contract(contracts: ProviderContracts, *, environ: Mapping[st
 
     SSO follows the ConfigMap the governance module publishes only when an issuer is configured.
     """
-    from olf.common.profile import StageName
     from olf.infra import k8s
     from olf.infra import openmetadata as om
     from olf.infra.openmetadata._platform import bootstrap_inputs, retire_governance, run_bootstrap
@@ -470,15 +469,15 @@ def bootstrap_from_contract(contracts: ProviderContracts, *, environ: Mapping[st
         replicate_ingestion_bot,
         replication_namespaces,
         revoke_trino_crawl,
+        stages_without_shared_crawl,
     )
     from olf.infra.openmetadata._sso import CONFIGMAP
 
     governed, revoked = replication_namespaces(contracts)
     try:
-        ungoverned = [stage.value for stage in StageName if stage not in contracts.governed_stages]
-        revoke_trino_crawl(
-            config.shared_namespace(environ=environ), revoked, ungoverned_stages=ungoverned, environ=environ
-        )
+        shared = config.shared_namespace(environ=environ)
+        stale = stages_without_shared_crawl(contracts, shared)
+        revoke_trino_crawl(shared, revoked, stale_stages=stale, environ=environ)
     except k8s.KubectlError as exc:
         raise typer.Exit(code=fail(str(exc))) from exc
     inputs = bootstrap_inputs(contracts)

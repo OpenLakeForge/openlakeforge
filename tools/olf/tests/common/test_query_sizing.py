@@ -9,7 +9,7 @@ import pytest
 import yaml
 from conftest import E2E_REPO_ROOT
 
-from olf.common.deployment.context import DeploymentContext, query_variables, shared_query_variables
+from olf.common.deployment.context import DeploymentContext, query_variables
 from olf.common.profile import Size, resolve_project, resolve_topology, validate_deployment_profile
 from olf.common.query_sizing import QUERY_SIZES_PATH, QuerySizingError, load_query_sizing
 
@@ -186,9 +186,3 @@ def test_a_stage_override_reaches_only_its_own_coordinator(tmp_path: Path) -> No
     sizing = json.loads(query_variables(_prod_override_context(tmp_path))["query_sizing"])
 
     assert {stage: value["size"] for stage, value in sizing.items()} == {"dev": "small", "prod": "medium"}
-
-
-def test_a_shared_trino_takes_the_largest_enabled_stages_size(tmp_path: Path) -> None:
-    sizing = json.loads(shared_query_variables(_prod_override_context(tmp_path))["query_sizing"])
-
-    assert sizing == load_query_sizing(E2E_REPO_ROOT, Size.MEDIUM).terraform_value()

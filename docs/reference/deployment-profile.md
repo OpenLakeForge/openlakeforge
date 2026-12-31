@@ -547,9 +547,8 @@ When the job runs, and what it keeps in each layer, are the project's choice:
 Each takes an optional `size`, which defaults to `small`.
 `spec.storage.size` is one size for the whole platform. `spec.query.size` is
 the default for every stage, and `stages.<stage>.query.size` overrides it for
-one stage (a small DEV beside a larger PROD). On the local provider each
-stage runs its own coordinator at its own size; Scaleway and OVHcloud render
-one shared Trino, at the largest enabled stage's size.
+one stage (a small DEV beside a larger PROD). On the local, onprem, Scaleway
+and OVHcloud providers each stage runs its own coordinator at its own size.
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -642,10 +641,8 @@ workers, heap, memory, per-query limits and `query.max-stage-count`, and the
 stage's Dagster run-queue limit (`max_concurrent_runs`) wherever Trino is deployed;
 without Trino, `jobs.size` sets that limit. It changes only the
 Trino and Dagster Helm values, never the project image or a ProjectRevision. The local root
-receives each stage's row as its `query_sizing` Terraform variable. The
-s3-cloud root that Scaleway and OVHcloud share runs one Trino for every stage,
-so it receives the largest enabled stage's row, and every stage's run queue
-follows it.
+and the s3-cloud root that Scaleway and OVHcloud share receive each stage's row
+as their `query_sizing` Terraform variable.
 
 Every size is one coordinator that also runs the queries: `medium` and `large`
 give it a larger heap and more memory per query, not workers. Workers wait for
@@ -682,8 +679,7 @@ A capacity preflight is #327.
 #### Sizes and the node pool
 
 Only Trino scales with size, so on `scaleway` and `ovhcloud` the node pool
-follows the largest enabled stage's `query.size`, the size the shared Trino
-runs at. There is no cluster size of its own and no environment variable for
+follows the largest enabled stage's `query.size`. There is no cluster size of its own and no environment variable for
 it; `olf profile resolve` prints the result, such as
 `nodes: 2 x DEV1-XL (follows query=small)`. The rows live in
 `release/node-sizes.yaml` and are provisional until `olf bench` and billed

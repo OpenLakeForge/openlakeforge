@@ -101,7 +101,7 @@ class OvhcloudBackend(S3CloudBackend):
 
     def _foundation_variables(self, config: CloudDeploymentConfig, environ: Mapping[str, str]) -> dict[str, str]:
         topology = config.context.topology
-        # The shared Trino's size (the largest stage's) sizes the pool: nothing else scales.
+        # The largest stage's Trino size picks the pool: nothing else scales.
         pool = load_node_pool(config.context.paths.distribution_root, self.scope, topology.query_size)
         return {
             "ovh_endpoint": _env(environ, "OVH_ENDPOINT", "ovh-eu"),

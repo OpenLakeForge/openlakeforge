@@ -612,7 +612,7 @@ class DeploymentTopology:
     query_engine: QueryEngine = QueryEngine.TRINO
     compute_engine: ComputeEngine = ComputeEngine.TRINO
     maintenance_engine: MaintenanceEngine = MaintenanceEngine.BERGMAN
-    # The largest enabled stage's size, for the s3-cloud root's one shared Trino.
+    # The largest enabled stage's size, which picks the Scaleway and OVHcloud node pool.
     query_size: Size = Size.SMALL
     storage_size: Size = Size.SMALL
     jobs_size: Size = Size.SMALL
