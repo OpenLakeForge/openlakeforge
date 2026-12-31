@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.parse
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -19,7 +20,9 @@ import requests
 from typer.testing import CliRunner
 
 from olf.cli import app
+from olf.platform import api as platform_api
 from olf.platform import login as login_flow
+from olf.platform import query as person_query
 from olf.platform import session as sessions
 
 CLIENT = "olf-cli"
@@ -378,6 +381,36 @@ def test_tls_failure_explains_the_local_ca(monkeypatch: pytest.MonkeyPatch) -> N
 
     with pytest.raises(sessions.PlatformError, match="olf infra access trust"):
         sessions.discover(sessions.Instance("olf.example.com", "https://auth.olf.example.com", CLIENT))
+
+
+def test_tls_failure_on_a_public_certificate_points_at_dns_and_issuance_not_the_local_ca(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise requests.exceptions.SSLError("self-signed certificate")
+
+    monkeypatch.setattr(requests, "request", refuse)
+    published = PROFILE.replace("type: local", "type: scaleway, region: fr-par").replace(
+        "tls: local-ca", "tls: acme, acme_email: ops@example.com"
+    )
+    instance = replace(sessions.resolve_instance(_profile(tmp_path, published)), issuer="https://auth.olf.example.com")
+
+    for call in (
+        lambda: sessions.discover(instance),
+        lambda: platform_api.get(replace(instance, issuer=""), "/v1/stages/dev/runs"),
+        lambda: person_query.run_statement(
+            "https://trino-dev.olf.example.com/v1/statement",
+            "SELECT 1",
+            bearer=lambda: "token",
+            user="ada@example.com",
+            stage="dev",
+            tls=instance.tls,
+        ),
+    ):
+        with pytest.raises(sessions.PlatformError) as raised:
+            call()
+        assert "DNS record" in str(raised.value) and "certificate has been issued" in str(raised.value)
+        assert "olf infra access trust" not in str(raised.value)
 
 
 def test_ssl_cert_file_is_honoured_for_verification(monkeypatch: pytest.MonkeyPatch) -> None:

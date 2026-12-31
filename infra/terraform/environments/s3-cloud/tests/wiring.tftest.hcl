@@ -341,6 +341,15 @@ run "an_unpublished_localhost_domain_plans_traefik_without_a_load_balancer" {
   }
 
   assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).person_query == true
+      && keys(jsondecode(module.platform_api[0].settings_json).query_endpoints) == ["dev", "prod"]
+      && !module.trino["dev"].keyless && !module.trino["prod"].keyless
+    )
+    error_message = "the anonymous principal queries every enabled stage through the catalog's own credential"
+  }
+
+  assert {
     condition     = length(kubernetes_config_map_v1_data.coredns_published_names) == 0
     error_message = "an unpublished domain plans no CoreDNS rewrite"
   }
@@ -542,9 +551,19 @@ run "a_published_domain_deploys_the_api_validating_every_token" {
       && startswith(jsondecode(module.platform_api[0].settings_json).jwks_url, "http://")
       && join(",", jsondecode(module.platform_api[0].settings_json).audiences) == "olf-cli"
       && jsondecode(module.platform_api[0].settings_json).anonymous_role == null
-      && jsondecode(module.platform_api[0].settings_json).person_query == false
     )
-    error_message = "a published API validates olf-cli tokens of the issuer, reads its keys in-cluster, is never anonymous and runs no queries"
+    error_message = "a published API validates olf-cli tokens of the issuer, reads its keys in-cluster and is never anonymous"
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).person_query == true
+      && keys(jsondecode(module.platform_api[0].settings_json).query_endpoints) == ["dev"]
+      && jsondecode(module.platform_api[0].settings_json).query_endpoints.dev.catalog == "lakehouse_dev"
+      && jsondecode(module.platform_api[0].settings_json).query_endpoints.dev.statement_url == "http://trino.olf-dev.svc.cluster.local:8080/v1/statement"
+      && module.trino["dev"].keyless
+    )
+    error_message = "with Dex the API queries each enabled stage's own coordinator, which forwards the person's token"
   }
 
   assert {
@@ -592,6 +611,14 @@ run "a_published_domain_with_an_external_issuer_has_the_api_discover_it" {
   assert {
     condition     = !anytrue([for ref in keys(local.ingress_routes) : endswith(ref, "/query_api")])
     error_message = "without Dex, Trino's /v1 path has no route of its own"
+  }
+
+  assert {
+    condition = (
+      jsondecode(module.platform_api[0].settings_json).person_query == false
+      && jsondecode(module.platform_api[0].settings_json).query_endpoints == {}
+    )
+    error_message = "with an external issuer the API runs no queries"
   }
 }
 

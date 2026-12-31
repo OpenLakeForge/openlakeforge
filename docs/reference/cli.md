@@ -274,6 +274,11 @@ read), a 401 (run `olf login`), or a perimeter 403 (you have no role).
 olf query --stage prod "SELECT count(*) FROM order_revenue_gold.mart_order_revenue_by_day"
 ```
 
+A certificate that does not verify on a deployment with its own CA
+(`access.tls: local-ca`) is the CA not being trusted: see the commands above.
+With any other `access.tls`, check that the DNS record of the host `olf` names
+points at the deployment and that its certificate has been issued.
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--stage` | `dev` | `dev`, `uat` or `prod`: the stage's catalog, `lakehouse_<stage>`, is the session default, so SQL names `<schema>.<table>` |

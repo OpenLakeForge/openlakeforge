@@ -9,6 +9,11 @@ output "catalog_names" {
   value       = sort(keys(local.iceberg_catalog_properties))
 }
 
+output "keyless" {
+  description = "Whether each Polaris request carries the caller's own token; false only where authentication is off."
+  value       = var.keyless
+}
+
 output "secret_names" {
   description = "The Secrets the coordinator's pods read their catalog and storage credentials from."
   value       = sort(distinct([for env in concat(local.storage_secret_env, local.catalog_secret_env) : env.valueFrom.secretKeyRef.name]))
