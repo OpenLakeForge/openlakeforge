@@ -15,6 +15,19 @@ immutable-semver` in `release/component-catalog.yaml`) and are never
 force-updated. See [docs/release/releasing.md](docs/release/releasing.md)
 for how a release is cut and verified.
 
+## [Unreleased]
+
+### Added
+
+- An SLA that stays unjudgeable for an hour (`evidence_unavailable` or `no_quality_evidence`) opens the product's
+  `sla_breach` alert at `warning`, saying that it cannot be judged. It opened nothing before.
+
+### Fixed
+
+- A duration longer than 36500 days in an `sla` or in `alerts.yml` is now refused with the field's name. It passed
+  the check or crashed it, and could stop the evaluation that subtracts it from a date.
+- A successful run with no end time no longer counts as evidence for an SLA.
+
 ## [0.9.0] - 2026-12-30
 
 The first 0.9 release that is not a pre-release: PyPI and GitHub publish it as a normal release. The project stays in

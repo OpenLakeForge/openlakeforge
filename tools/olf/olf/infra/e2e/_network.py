@@ -7,12 +7,18 @@ OpenMetadata or Dex, and a Dagster run pod cannot reach the ingress that F4's
 stage pods reach. RBAC: `kubectl auth can-i --as=<ServiceAccount>` is denied
 operations the ADR does not document.
 
+F20, F21 and F47 also have probes of their own, which do not read the tag: every
+F20 source reaches the API server at both of its addresses, the API server
+itself calls the cert-manager webhook, and Prometheus reaches a kubelet; each
+with a neighbouring unlisted pod that is refused.
+
 Known gap, not fixed here: under kindnet a new pod's policy applies a moment
 after it is Ready, so a fresh pod can briefly reach what it should not, or
 time out on a flow it is allowed. The
-probes wait `SETTLE_SECONDS` before connecting, and retry a positive probe that
-timed out once more after `POLICY_LAG_RETRY_SECONDS`; the untrusted-namespace
-negatives do not depend on it, because the targets' ingress policy already
+probes wait `SETTLE_SECONDS` before connecting. After `POLICY_LAG_RETRY_SECONDS`
+they try once more a positive probe that timed out, and an F20 or F47 refusal
+that opened, since only the probe pod's own egress policy refuses those. The
+other negatives do not depend on it, because the targets' ingress policy already
 exists.
 """
 
@@ -57,6 +63,10 @@ TRINO_PORTS = [8080]
 # label Dagster's run launcher sets on every run pod, which F34 also selects on.
 INGRESS = "traefik"
 RUN_POD_LABELS = {"app.kubernetes.io/component": "run_worker"}
+# The unlisted neighbour for egress to the API server and the nodes: a policy selects it, no F20 or F47 row lists it and
+# no Service selects it. An unlabelled platform pod would not do, as no policy selects it and its egress is unlimited.
+UNLISTED = "catalog-metastore-bootstrap"
+WEBHOOK_DENIED = 'admission webhook "webhook.cert-manager.io" denied the request'
 # ADR 0017 exceptions E4 and E5 read Secrets cluster-wide by design.
 CLUSTER_SECRET_READERS = ("traefik", "cert-manager")
 SERVICE_ACCOUNT_GROUP = "system:serviceaccounts"
@@ -231,7 +241,9 @@ def _apiserver(cfg: E2EConfig) -> str:
 
 
 @contextlib.contextmanager
-def _probe_pod(cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str) -> Iterator[str]:
+def _probe_pod(
+    cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str, node: str | None = None
+) -> Iterator[str]:
     image = yaml.safe_load((cfg.distribution_root / "release/component-catalog.yaml").read_text())["components"][
         "images"
     ]["k8s_bootstrap"]
@@ -250,6 +262,8 @@ def _probe_pod(cfg: E2EConfig, namespace: str, labels: dict[str, str], name: str
             ],
         }
     }
+    if node:
+        overrides["spec"]["nodeName"] = node
     run.append(f"--labels={_selector({**labels, _PROBE_LABEL: 'true'})}")
     if labels:
         # A bare pod with a workload's labels is adopted, then deleted as excess, by that workload's controller (the
@@ -300,10 +314,20 @@ def _connect_after_policy_lag(cfg: E2EConfig, namespace: str, pod: str, ip: str,
     return rc
 
 
+def _connect_refused(cfg: E2EConfig, namespace: str, pod: str, ip: str, port: int) -> int:
+    """For a connect only the fresh probe's own egress policy refuses: one that opens may have run before the policy
+    applied, so the second answer counts."""
+    rc = _connect(cfg, namespace, pod, ip, port)
+    if rc == 0:
+        time.sleep(POLICY_LAG_RETRY_SECONDS)
+        rc = _connect(cfg, namespace, pod, ip, port)
+    return rc
+
+
 def _scope_namespace(cfg: E2EConfig, scope: str) -> str:
-    """The namespace a flow row's scope names: the stage's, the log collector's, else the shared platform's."""
-    if scope == "stage":
-        return cfg.namespace
+    """The namespace a flow row's scope names: the stage's, its query one, the log collector's, else the platform's."""
+    if scope in {"stage", "query"}:
+        return cfg.namespace if scope == "stage" else f"{cfg.namespace}-query"
     return cfg.log_collector_namespace if scope == "log-collector" else cfg.platform_namespace
 
 
@@ -455,6 +479,131 @@ def check_ingress_callers(cfg: E2EConfig, document: dict[str, Any]) -> None:
             served = served or any(rcs[port] == 0 for port in rcs if (INGRESS, port) in open_to)
     if problems:
         raise E2EError("stage access to the ingress is wrong:\n" + "\n".join(problems))
+
+
+def _row_sources(row: dict[str, Any]) -> list[dict[str, Any]]:
+    return row["from"] if isinstance(row["from"], list) else [row["from"]]
+
+
+def _row_ports(document: dict[str, Any], flow: str) -> list[int]:
+    return list(dict.fromkeys(int(port) for row in document["flows"] if row["id"] == flow for port in row["ports"]))
+
+
+def _apiserver_addresses(cfg: E2EConfig) -> list[tuple[str, int]]:
+    """The API server as a pod can address it: its endpoint and the `kubernetes` Service, each on the port it serves."""
+
+    def read(kind: str, path: str) -> str:
+        get = ["get", kind, "kubernetes", "-n", "default", "-o", f"jsonpath={path}"]
+        return kubectl(cfg, get, capture=True, retry_transient=True).strip()
+
+    return [
+        (_apiserver(cfg), int(read("endpoints", "{.subsets[0].ports[0].port}"))),
+        (read("service", "{.spec.clusterIP}"), int(read("service", "{.spec.ports[0].port}"))),
+    ]
+
+
+def check_apiserver_flows(cfg: E2EConfig, document: dict[str, Any]) -> None:
+    log.step("Checking that the F20 sources reach the API server and an unlisted pod does not...")
+    addresses = _apiserver_addresses(cfg)
+    sources = [source for row in document["flows"] if row["id"] == "F20" for source in _row_sources(row)]
+    reached: set[tuple[str, int]] = set()
+    problems: list[str] = []
+    for index, source in enumerate(sources):
+        labels = source.get("pods", {})
+        namespace = _scope_namespace(cfg, source["scope"])
+        who = f"{namespace}[{_selector(labels) or 'no labels'}]"
+        workload = next((n for n, wanted in document["workloads"].items() if wanted.items() <= labels.items()), None)
+        policy = "olf-flows" if source["scope"] == "stage" else f"olf-flows-{workload}"
+        # Without its policy the source is not deployed, and an unisolated probe would connect whatever the row says.
+        get = ["get", "networkpolicy", policy, "-n", namespace, "--ignore-not-found", "-o", "name"]
+        if not kubectl(cfg, get, capture=True, retry_transient=True).strip():
+            log.info(f"Skipping F20 from {who}: not deployed.")
+            continue
+        with _probe_pod(cfg, namespace, labels, f"olf-e2e-api-{index}") as pod:
+            for ip, port in addresses:
+                rc = _connect_after_policy_lag(cfg, namespace, pod, ip, port)
+                if rc == 0:
+                    reached.add((ip, port))
+                else:
+                    problems.append(f"{who} -> API server {ip}:{port} did not connect (rc={rc})")
+    labels = document["workloads"][UNLISTED]
+    with _probe_pod(cfg, cfg.platform_namespace, labels, "olf-e2e-api-deny") as pod:
+        for ip, port in addresses:
+            rcs = {port: _connect_refused(cfg, cfg.platform_namespace, pod, ip, port)}
+            who = f"{cfg.platform_namespace}[{_selector(labels)}]"
+            problems += judge_probes(who, "apiserver", ip, rcs, set(), (ip, port) in reached)
+    if problems:
+        raise E2EError("F20 is wrong:\n" + "\n".join(problems))
+
+
+def _dry_run_certificate(cfg: E2EConfig, dns_names: list[str]) -> str | None:
+    """The error of a server-side dry run of a Certificate, which the API server sends to the webhook and discards."""
+    certificate = {
+        "apiVersion": "cert-manager.io/v1",
+        "kind": "Certificate",
+        "metadata": {"name": "olf-e2e-webhook-probe", "namespace": cfg.platform_namespace},
+        "spec": {"secretName": "olf-e2e-webhook-probe", "issuerRef": {"name": "none"}, "dnsNames": dns_names},
+    }
+    args = ["create", "--dry-run=server", "-f", "-"]
+    try:
+        kubectl(cfg, args, capture=True, retry_transient=True, input_text=json.dumps(certificate))
+    except E2EError as exc:
+        return str(exc)
+    return None
+
+
+def check_webhook_flow(cfg: E2EConfig, document: dict[str, Any]) -> None:
+    log.step("Checking that the API server, and no unlisted pod, reaches the cert-manager webhook...")
+    ip = _pod_ip(cfg, cfg.platform_namespace, document["workloads"]["cert-manager-webhook"])
+    if ip is None:
+        log.info("Skipping F21: cert-manager is not deployed.")
+        return
+    if error := _dry_run_certificate(cfg, ["probe.olf.invalid"]):
+        raise E2EError(f"F21: the API server could not have a Certificate validated: {error}")
+    # A Certificate with no name at all passes the CRD schema, so only the webhook's own answer rejects it.
+    error = _dry_run_certificate(cfg, [])
+    if error is None or WEBHOOK_DENIED not in error:
+        raise E2EError(f"F21: an invalid Certificate was not rejected by the webhook itself: {error}")
+    with _probe_pod(cfg, cfg.platform_namespace, {}, "olf-e2e-webhook-deny") as pod:
+        rcs = {port: _connect(cfg, cfg.platform_namespace, pod, ip, port) for port in _row_ports(document, "F21")}
+    # The webhook answered the API server, so a refusal here is the policy's.
+    if problems := judge_probes(cfg.platform_namespace, "cert-manager-webhook", ip, rcs, set(), served=True):
+        raise E2EError("F21 is wrong:\n" + "\n".join(problems))
+
+
+def check_kubelet_flow(cfg: E2EConfig, document: dict[str, Any]) -> None:
+    log.step("Checking that Prometheus's pods, and no unlisted pod, reach a kubelet...")
+    prometheus = document["workloads"]["prometheus"]
+    if _pod_ip(cfg, cfg.platform_namespace, prometheus) is None:
+        log.info("Skipping F47: Prometheus is not deployed.")
+        return
+    listed = json.loads(kubectl(cfg, ["get", "nodes", "-o", "json"], capture=True, retry_transient=True))["items"]
+    nodes = {
+        node["metadata"]["name"]: next(a["address"] for a in node["status"]["addresses"] if a["type"] == "InternalIP")
+        for node in listed
+    }
+    namespace = cfg.platform_namespace
+    # Prometheus's Service selects this probe too, but targets the port name `http`, which the probe does not declare,
+    # so no traffic is sent to it.
+    with _probe_pod(cfg, namespace, prometheus, "olf-e2e-kubelet-prometheus") as pod:
+        get = ["get", "pod", pod, "-n", namespace, "-o", "jsonpath={.spec.nodeName}"]
+        own = kubectl(cfg, get, capture=True, retry_transient=True).strip()
+        # A node's own pods may be treated differently from the rest of the pod network, so another node is probed
+        # where there is one. A single-node cluster proves only the own-node path, not that the policy's address
+        # block matches a node reached across the network.
+        ip = next((address for name, address in nodes.items() if name != own), nodes[own])
+        if len(nodes) == 1:
+            log.info("One node: F47 is probed on the probe pod's own node only.")
+        rcs = {port: _connect_after_policy_lag(cfg, namespace, pod, ip, port) for port in _row_ports(document, "F47")}
+    if blocked := {port: rc for port, rc in rcs.items() if rc != 0}:
+        raise E2EError(f"F47 is blocked: {namespace}[{_selector(prometheus)}] -> {ip} (port: rc) {blocked}")
+    labels = document["workloads"][UNLISTED]
+    # On the same node as the allowed probe, so the two differ only in their labels.
+    with _probe_pod(cfg, namespace, labels, "olf-e2e-kubelet-deny", node=own) as pod:
+        rcs = {port: _connect_refused(cfg, namespace, pod, ip, port) for port in rcs}
+    who = f"{namespace}[{_selector(labels)}]"
+    if problems := judge_probes(who, "kubelet", ip, rcs, set(), served=True):
+        raise E2EError("F47 is wrong:\n" + "\n".join(problems))
 
 
 def _can_i(cfg: E2EConfig, subject: str, *args: str) -> bool:
@@ -675,4 +824,7 @@ def check_network_and_rbac(cfg: E2EConfig) -> None:
     served = check_positive_flows(cfg, document)
     check_negative_flows(cfg, document, frozenset(served))
     check_ingress_callers(cfg, document)
+    check_apiserver_flows(cfg, document)
+    check_webhook_flow(cfg, document)
+    check_kubelet_flow(cfg, document)
     check_rbac(cfg)

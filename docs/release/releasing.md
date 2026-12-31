@@ -70,12 +70,12 @@ See [ADR 0008](../adr/0008-olf-owns-orchestration-and-toolchain.md).
 1. Update `release/component-catalog.yaml`'s `distribution.version` (and any
    changed component versions/digests/lockfiles) in the same PR as the code
    it describes. Run `uv run --project tools/olf --locked olf check all` locally.
-   When the release publishes a new `images/superset`, copy its digest from
-   the release's `component-manifest.json` (`resolved_images`) into
-   `components.images.superset` and `infra/helm/values/local/superset.yaml`,
-   and record the fingerprint `olf check components` prints for
-   `components.image_sources.superset`. The same check fails the next
-   release if `images/superset` changed since the digest was built (#1018).
+   When `images/superset` changed, record the fingerprint `olf check components`
+   prints for `components.image_sources.superset`; the check fails until you do
+   (#1018). The release pins the Superset image it builds in its own package. The
+   repository keeps the previous pin, so after the release, copy the new digest
+   from its `component-manifest.json` (`resolved_images`) into
+   `components.images.superset` and `infra/helm/values/local/superset.yaml`.
 2. Add a `## [<version>]` entry to `CHANGELOG.md` with migration notes,
    replacing "Unreleased" with the release date.
 3. Merge to `main`. Confirm the latest run of
@@ -141,7 +141,8 @@ weekly (Sundays 03:17 UTC) and on demand. Its steps:
 3. `olf infra e2e durability capture --output baseline.json`, with the current
    `olf`.
 4. Upgrade in place: `olf infra deploy` with the current `olf`, in the same
-   project.
+   project. `BUILD_SUPERSET_IMAGE=true` builds Superset from the source under
+   test, as the release does, instead of deploying the older pinned image.
 5. `olf infra e2e durability verify --baseline baseline.json`. It exits
    non-zero for any lost table, run, dashboard, entity or object, fewer rows, a
    changed snapshot id or activation pointer, or an empty search (see

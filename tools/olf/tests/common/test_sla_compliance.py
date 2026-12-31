@@ -260,3 +260,24 @@ def test_a_consumer_that_began_before_any_upstream_run_on_record_is_unknown_not_
     result = _evaluate(FOUR_HOURS, evidence, SALES)["order_revenue"]
 
     assert (result.state, result.cause) == (SlaState.UNKNOWN, "upstream:sales_core")
+
+
+def test_a_dependency_lattice_is_read_once_per_product_and_moment() -> None:
+    # Each product reads both of the level below: without memoisation the walk doubles at every level.
+    levels = 40
+    names = [f"{side}{level}" for level in range(levels) for side in ("a", "b")]
+    producers = {f"{side}{level}": (f"a{level - 1}", f"b{level - 1}") for level in range(1, levels) for side in "ab"}
+
+    results = _evaluate({name: _sla(**AGE_26H) for name in names}, {name: _fresh() for name in names}, producers)
+
+    assert {result.state for result in results.values()} == {SlaState.COMPLIANT}
+
+
+def test_a_cycle_reads_the_same_whichever_product_is_judged_first() -> None:
+    producers = {"a": ("b",), "b": ("a",)}
+    evidence = {"a": _fresh(), "b": _fresh()}
+
+    forward = _evaluate({"a": _sla(**AGE_26H), "b": _sla(**AGE_26H)}, evidence, producers)
+    backward = _evaluate({"b": _sla(**AGE_26H), "a": _sla(**AGE_26H)}, evidence, producers)
+
+    assert forward == backward

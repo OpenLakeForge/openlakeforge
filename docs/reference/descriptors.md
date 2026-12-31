@@ -395,11 +395,11 @@ products:
 | Field | Required | Rule |
 | --- | --- | --- |
 | `tier` | yes | `GOLD`, `SILVER`, `BRONZE` or `CUSTOM`, upper case: OpenMetadata answers HTTP 500 to any other casing. |
-| `freshness.maximumAge` | when `freshness` is set | A positive ISO 8601 duration of weeks, days, hours, minutes and seconds. Months and years are refused because they have no fixed length. |
+| `freshness.maximumAge` | when `freshness` is set | A positive ISO 8601 duration of weeks, days, hours, minutes and seconds. Months and years are refused because they have no fixed length, and anything longer than 36500 days is refused. |
 | `freshness.readyBy` | no | 24-hour `HH:MM`; needs `timezone`. |
 | `freshness.timezone` | with `readyBy` | An IANA timezone name. |
 | `availability.schedule` | when `availability` is set | Five fields: minute, hour, day of month, month, day of week. Month and weekday names are accepted. |
-| `availability.gracePeriod` | no | An ISO 8601 duration. |
+| `availability.gracePeriod` | no | An ISO 8601 duration, bounded like `maximumAge`. |
 | `minimumQualityScore` | no | A number from 0 to 100. |
 
 Every error names the path of the value, for example

@@ -126,3 +126,25 @@ def test_checks_none_deploys_without_the_e2e_suite_and_the_other_choices_run_it(
 def test_a_manual_run_runs_every_group_unless_it_names_some_for_the_dev_suite() -> None:
     assert INPUTS["groups"]["default"] == ""
     assert _step("Activate the revision in DEV")["with"]["e2e-groups"] == "${{ inputs.groups }}"
+
+
+def test_uat_is_a_dispatch_choice_and_the_nightly_stays_dev_and_prod() -> None:
+    assert "dev+uat+prod" in INPUTS["stage_scope"]["options"]
+    assert _step("Initialise an external project")["env"]["STAGE_SCOPE"] == "${{ inputs.stage_scope || 'dev+prod' }}"
+
+
+def test_uat_is_activated_before_prod_and_runs_the_isolation_group_unless_checks_are_off() -> None:
+    uat = _step("Activate the same revision in UAT")
+
+    assert STEPS.index(uat) < STEPS.index(_step("Activate the same revision in PROD"))
+    assert uat["with"]["stage"] == "uat"
+    assert uat["with"]["e2e-groups"] == "isolation"
+    assert {checks: _evaluate(uat["with"]["e2e-env"], checks) for checks in ("none", "core", "all")} == {
+        "none": "",
+        "core": "local",
+        "all": "local",
+    }
+
+
+def test_a_run_with_uat_is_not_compared_with_the_dev_and_prod_contract_fixture() -> None:
+    assert '[ "${PROFILE_UAT}" = "false" ]' in _step("Export the provider contract")["run"]
