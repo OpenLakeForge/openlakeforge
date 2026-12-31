@@ -117,6 +117,11 @@ _BAD = [
         "domains[sales].products must be an array",
     ),
     (GOVERNANCE.replace("id: revenue", "id: Revenue"), "id must match"),
+    (GOVERNANCE.replace("id: revenue", "id: revenue_"), "id must be at most 63 characters and not end with `_`"),
+    (
+        GOVERNANCE.replace("id: revenue", "id: " + "r" * 64),
+        "id must be at most 63 characters and not end with `_`",
+    ),
     (GOVERNANCE.replace(", displayName: Revenue", ""), "displayName must be a non-empty string"),
     (GOVERNANCE.replace("displayName: Revenue}", "displayName: Revenue, tables: []}"), "must not contain ['tables']"),
 ]

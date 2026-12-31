@@ -93,6 +93,7 @@ class FakeApi:
             "reports": [{"id": REPORT_ID, "engine": "floe", "table": "orders", "href": REPORT_HREF}],
         }
         self.report = (b'{"entity": "orders"}', "application/json")
+        self.labelled = True
         self.calls: list[tuple[str, str]] = []
 
     def _reply(self, status: int, body: bytes, content_type: str = "application/json") -> requests.Response:
@@ -114,6 +115,11 @@ class FakeApi:
             return self._reply(200, json.dumps(self.quality).encode())
         if parts.path == REPORT_HREF:
             return self._reply(200, *self.report)
+        if parts.path == f"/api/v1/stages/{STAGE}/logs":
+            query = dict(urllib.parse.parse_qsl(parts.query))
+            found = self.labelled and (query["run_id"], query["product"]) == (RUN_ID, self.failure["product"])
+            lines = self.lines[:1] if found else []
+            return self._reply(200, json.dumps({"lines": lines, "truncated": False}).encode())
         if parts.path == f"{base}/logs":
             query = dict(urllib.parse.parse_qsl(parts.query))
             start, limit = int(query.get("after", "0")), int(query["limit"])
@@ -366,3 +372,11 @@ def test_a_product_named_like_its_domain_with_only_gold_models_is_not_taken_for_
     drill.check_failed_run_drilldown(e2e_cfg(tmp_path))
 
     assert dagster.launched["job"] == SECOND.job_name
+
+
+def test_the_drill_fails_when_filtering_by_product_finds_no_line_of_the_run(
+    tmp_path: Path, api: FakeApi, deployed: tuple[FakeDagster, list[str], list[str]]
+) -> None:
+    api.labelled = False
+    with pytest.raises(E2EError, match="filtering by product"):
+        drill.check_failed_run_drilldown(e2e_cfg(tmp_path))
