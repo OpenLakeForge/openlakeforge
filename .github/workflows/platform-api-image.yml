@@ -1,0 +1,108 @@
+name: Platform API image
+
+# Publishes the image of every platform API source tree on main, named after those sources, which a source checkout
+# computes and deploys (ADR 0021, decision 1). No path filter: the job asks whether the tag exists and stops if so.
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Name the image after its sources
+    runs-on: ubuntu-latest
+    outputs:
+      reference: ${{ steps.image.outputs.reference }}
+      published: ${{ steps.image.outputs.published }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081
+
+      - name: Compute the image reference
+        id: image
+        run: |
+          set -euo pipefail
+          uv run --project tools/olf --locked olf release workflow platform-api-image >>"${GITHUB_OUTPUT}"
+
+  publish:
+    name: Build, scan and publish
+    needs: tag
+    if: needs.tag.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    # One run per tag at a time. Keyed by the tag, so a waiting run is only ever dropped for one with the same sources.
+    concurrency:
+      group: platform-api-image-${{ needs.tag.outputs.reference }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081
+
+      # Asked again inside the concurrency group: an earlier run may have published the tag while this one waited.
+      - name: Check the tag is still unpublished
+        id: image
+        run: |
+          set -euo pipefail
+          uv run --project tools/olf --locked olf release workflow platform-api-image >>"${GITHUB_OUTPUT}"
+
+      - name: Setup Docker Buildx
+        if: steps.image.outputs.published == 'false'
+        uses: docker/setup-buildx-action@f7ce87c1d6bead3e36075b2ce75da1f6cc28aaca
+
+      - name: Log in to GHCR
+        if: steps.image.outputs.published == 'false'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push by digest
+        if: steps.image.outputs.published == 'false'
+        id: build_push
+        uses: docker/build-push-action@4f58ea79222b3b9dc2c8bbdd6debcef730109a75
+        with:
+          context: .
+          file: images/platform-api/Dockerfile
+          build-args: |
+            PYTHON_BASE_IMAGE=${{ steps.image.outputs.base_image }}
+          outputs: type=image,name=ghcr.io/openlakeforge/openlakeforge/platform-api,push-by-digest=true,name-canonical=true,push=true
+
+      - name: Setup Trivy
+        if: steps.image.outputs.published == 'false'
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
+        with:
+          version: v0.76.1
+
+      # The release's gate (release.yml), before the tag exists: a finding leaves nothing a checkout would deploy.
+      - name: Scan the built image (vulnerabilities, secrets)
+        if: steps.image.outputs.published == 'false'
+        env:
+          IMAGE_REF: ghcr.io/openlakeforge/openlakeforge/platform-api@${{ steps.build_push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          trivy image --scanners vuln,secret --format json --output platform-api.trivy.json "${IMAGE_REF}"
+          code=1
+          uv run --project tools/olf --locked olf check security --waived images:platform-api && code=0
+          trivy convert --format table --exit-code "${code}" platform-api.trivy.json
+
+      - name: Tag the scanned digest
+        if: steps.image.outputs.published == 'false'
+        env:
+          REFERENCE: ${{ steps.image.outputs.reference }}
+          DIGEST: ${{ steps.build_push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create -t "${REFERENCE}" "ghcr.io/openlakeforge/openlakeforge/platform-api@${DIGEST}"

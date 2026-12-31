@@ -27,9 +27,12 @@ in `components.python` and fails if one is out of sync with its sibling
 `pyproject.toml`, checked with `uv` directly rather than a duplicate
 implementation here).
 
-Two `components.images` entries are not committed: `project_code` and `platform_api`. The release workflow stamps
-the digests of the images it built into the catalog it packages, so an installed `olf` deploys exactly those
-images. `olf release check` accepts them without a deployment source to compare against.
+Some `components.images` entries are not committed, `project_code` and `platform_api` among them. The release
+workflow stamps the digests of the images it built into the catalog it packages, so an installed `olf` deploys
+exactly those images. `olf release check` accepts them without a deployment source to compare against. A source
+checkout deploys the platform API image named after its own sources instead
+([images/platform-api](../../images/platform-api/README.md)). The security workflow's catalog-image scan does not
+see that image; the workflow that publishes it scans it.
 
 `components.toolchain` is what `olf toolchain` (ADR 0008) provisions into
 `OLF_HOME` instead of requiring a host installation of Terraform, Helm,

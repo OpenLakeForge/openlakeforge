@@ -208,6 +208,7 @@ Find the failing step with `olf infra status` and `kubectl -n olf-system get pod
 | `namespace '...' never got its default ServiceAccount` | The cluster's controller manager is not creating ServiceAccounts. Check the controller manager, then deploy again. |
 | `namespace '...' exists in cluster '<ctx>' and is not the NetworkPolicy check's` | Something else owns that namespace. Rename or remove it, then deploy again. |
 | `BUILD_SUPERSET_IMAGE builds Superset and loads it into kind ...` or `BUILD_PLATFORM_API_IMAGE builds the platform API ...` | Onprem has no `kind load`, so every image comes from a registry. Unset the variable. |
+| `...platform-api:src-<hash> is not published ...` | A source checkout deploys the platform API image of its sources. Wait a few minutes after a merge to `main`; for other sources see [images/platform-api](../../images/platform-api/README.md). |
 | `ImagePullBackOff` | The nodes cannot reach the registry (proxy, firewall, DNS or a missing pull secret). `kubectl describe pod <pod> -n <namespace>` shows the pull error. |
 | A PVC stays `Pending` | The cluster has no default StorageClass. Set one, or name an existing class in `spec.storage.storage_class` in the profile. |
 | A pod stays `Pending` after a node went down | Its `local-path` volume is pinned to that node by node affinity, so the pod waits for the node to come back. See the [lab drills](https://github.com/OpenLakeForge/openlakeforge/blob/main/tools/lab/onprem-k3d/README.md#drills). |

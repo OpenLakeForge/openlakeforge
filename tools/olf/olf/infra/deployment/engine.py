@@ -23,6 +23,7 @@ from olf.common.deployment.inspection import DoctorReport, project_not_runnable_
 from olf.common.profile import Provider, QueryEngine
 from olf.common.provider_traits import PROVIDER_TRAITS, provider_traits
 from olf.common.release._readiness import pending_image_source
+from olf.common.source_images import require_published
 from olf.common.tooling.toolkit import Toolkit
 
 if TYPE_CHECKING:
@@ -162,6 +163,7 @@ class DeploymentEngine:
         self._require_vended_storage()
         if phase in (DeploymentPhase.ALL, DeploymentPhase.PLATFORM):
             self.require_current_superset_image()
+            self.require_published_platform_api_image()
         if phase in (DeploymentPhase.ALL, DeploymentPhase.ARTIFACTS):
             self._require_runnable_project()
             if require_image := getattr(self.provider, "require_pullable_image", None):
@@ -271,6 +273,11 @@ class DeploymentEngine:
             "images/superset has changes that no published image holds "
             f"(components.image_sources_pending.superset in release/component-catalog.yaml); {remedy}."
         )
+
+    def require_published_platform_api_image(self) -> None:
+        """A source checkout deploys the image main publishes for its sources: refuse before any apply without it."""
+        if resolve := getattr(self.provider, "platform_api_image", None):
+            require_published(resolve())
 
     def _require_runnable_project(self) -> None:
         """Fail before a dynamic-artifact deploy mutates anything.

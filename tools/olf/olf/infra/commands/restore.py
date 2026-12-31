@@ -62,6 +62,8 @@ def restore(
             store_config = _build_engine(context, var_file="").provider.config
             external_store.require_buckets(store_config, credentials)
             external_store.egress_cidrs(context.topology.storage_endpoint)
+        # Likewise the platform API image: the reconcile applies it after the data is replaced.
+        _build_engine(context, var_file="").require_published_platform_api_image()
         passphrase = read_passphrase(confirm=False, environ=os.environ)
         kube_context = foundation_kube_context(context)
         with applied_runtime_environment(context, env=context.provider.value, kube_context=kube_context) as contract:

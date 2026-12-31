@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from _tooling_support import RecordedCall, RecordingRunner, _ok, _toolkit
 
-from olf.common import image_build
+from olf.common import image_build, source_images
 from olf.common.deployment.context import DeploymentContext, Profile
 from olf.common.deployment.errors import DeploymentPreconditionError
 from olf.common.deployment.local.config import LocalDeploymentConfig
@@ -466,3 +466,19 @@ def test_a_reference_follows_the_shared_packages_the_image_copies(tmp_path: Path
     source.write_text("second\n")
 
     assert images.source_image(name, config) != before
+
+
+def test_the_published_and_the_local_platform_api_names_share_one_hash(tmp_path: Path) -> None:
+    catalog = tmp_path / "release/component-catalog.yaml"
+    catalog.parent.mkdir(parents=True)
+    config = _config(tmp_path)
+    base = config.images.project_code_python_base_image
+    catalog.write_text(f"components:\n  images:\n    project_code_base: {base}\n")
+    (tmp_path / "images/platform-api").mkdir(parents=True)
+    (tmp_path / "images/platform-api/Dockerfile").write_text("FROM base\n")
+    (tmp_path / ".git").mkdir()
+
+    published = source_images.platform_api_source_image(tmp_path)
+
+    assert published is not None
+    assert published.rsplit(":src-", 1)[1] == images.source_image("platform_api", config).rsplit(":local-", 1)[1]

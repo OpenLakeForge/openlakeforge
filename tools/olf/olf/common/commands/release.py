@@ -285,6 +285,31 @@ def stamp_superset(
         raise typer.Exit(code=fail(str(exc))) from exc
 
 
+@workflow_app.command("platform-api-image")
+def platform_api_image() -> None:
+    """Print the image this checkout's platform API sources are published as, as GitHub step outputs."""
+    import requests
+
+    from olf.common import registry
+    from olf.common.deployment.project_code import release_stamped_image
+    from olf.common.source_images import platform_api_source_image
+
+    root = config.repo_root()
+    reference = platform_api_source_image(root)
+    if reference is None:
+        raise typer.Exit(code=fail("not a source checkout"))
+    try:
+        status = registry.anonymous_manifest_status(reference, method="head")
+    except (requests.RequestException, ValueError) as exc:
+        raise typer.Exit(code=fail(f"could not ask the registry about {reference}: {exc}")) from exc
+    # The workflow builds and tags only on a clear "no such tag", so that it never overwrites one.
+    if status not in (200, 404):
+        raise typer.Exit(code=fail(f"the registry answered HTTP {status} for {reference}"))
+    typer.echo(f"reference={reference}")
+    typer.echo(f"base_image={release_stamped_image(root, 'project_code_base')}")
+    typer.echo(f"published={'true' if status == 200 else 'false'}")
+
+
 @workflow_app.command("require-green-main")
 def require_green_main(
     repo_slug: str = typer.Option(..., "--repo", help="GitHub owner/repository to inspect."),

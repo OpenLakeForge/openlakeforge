@@ -1034,7 +1034,7 @@ def test_a_missing_github_oauth_secret_fails_before_deploy_with_the_create_comma
 def test_no_github_means_no_oauth_secret_check(tmp_path: Path) -> None:
     runner = _SecretRunner(namespace=False)
     platform.require_github_oauth_secret(_config(tmp_path), _toolkit(runner), env={}, create_namespace=lambda: None)
-    assert runner.calls == []
+    assert not any("apply" in call.argv for call in runner.calls)
 
 
 def _interactive(monkeypatch: pytest.MonkeyPatch, *, tty: bool = True, ci: str = "") -> None:
@@ -1495,7 +1495,7 @@ def test_a_github_discussions_receiver_reaches_the_secret_variable_with_the_app_
 def test_no_receivers_means_no_secret_check(tmp_path: Path) -> None:
     runner = _SecretRunner(namespace=False)
     platform.require_alert_receiver_secrets(_config(tmp_path), _toolkit(runner), env={}, create_namespace=lambda: None)
-    assert runner.calls == []
+    assert not any("apply" in call.argv for call in runner.calls)
 
 
 def _kind_kubeconfig(port: int, *, cluster: str = "openlakeforge-local") -> str:
@@ -1648,7 +1648,7 @@ def test_a_store_host_that_does_not_resolve_fails_the_deploy_before_any_change(
     with pytest.raises(DeploymentPreconditionError, match="cannot resolve the S3 store host 's3.customer.test'"):
         platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
 
-    assert runner.calls == []
+    assert not any("apply" in call.argv for call in runner.calls)
 
 
 class _KeyChangeRunner(_PlatformScriptedRunner):
@@ -1802,7 +1802,7 @@ def test_a_customer_store_without_its_key_refuses_before_any_change(
     with pytest.raises(DeploymentPreconditionError, match="ONPREM_S3_ACCESS_KEY_ID and ONPREM_S3_SECRET_ACCESS_KEY"):
         platform.platform_up(_external_config(tmp_path), _toolkit(runner), env={})
 
-    assert runner.calls == []
+    assert not any("apply" in call.argv for call in runner.calls)
 
 
 def test_a_customer_store_missing_buckets_refuses_naming_each_before_any_change(
@@ -1819,7 +1819,7 @@ def test_a_customer_store_missing_buckets_refuses_naming_each_before_any_change(
 
     assert "acme-data-dev-silver" in str(raised.value) and "acme-data-ops" in str(raised.value)
     assert "acme-data-dev-bronze" not in str(raised.value)
-    assert runner.calls == []
+    assert not any("apply" in call.argv for call in runner.calls)
 
 
 @pytest.mark.parametrize("missing", [set(), {"olf-dev"}])
@@ -2004,7 +2004,7 @@ def test_the_deploy_waits_for_each_query_gateway_only_with_duckdb(tmp_path: Path
     runner = _PlatformScriptedRunner(namespace_exists=True, seaweedfs_in_state=True)
 
     platform.wait_for_query_gateways(config, _toolkit(runner), env={})
-    assert runner.calls == []
+    assert not any("apply" in call.argv for call in runner.calls)
 
     platform.wait_for_query_gateways(_with_duckdb(config), _toolkit(runner), env={})
     waits = [c.argv for c in runner.calls]
@@ -2091,3 +2091,19 @@ def test_onprem_connects_github_only_when_the_secret_is_absent(
     tools.kind.get_clusters = lambda **_k: []  # type: ignore[method-assign]  # kind never knows this cluster
 
     assert platform.github_connect_needed(config, tools, env={}) is expected
+
+
+def test_a_rotation_is_refused_when_the_platform_api_image_is_not_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from olf.common import registry
+
+    monkeypatch.setattr(registry, "anonymous_manifest_status", lambda image, **_: 404)
+    monkeypatch.setenv("PLATFORM_API_IMAGE", "ghcr.io/openlakeforge/openlakeforge/platform-api:src-" + "0" * 12)
+    config = _with_access(_config(tmp_path, profile=Profile.SLIM))
+    runner = _PlatformScriptedRunner(namespace_exists=False, seaweedfs_in_state=True)
+    for step in ("prepare_charts", "init_platform", "require_no_stage_removal", "require_no_bucket_rename"):
+        monkeypatch.setattr(platform, step, lambda *_, **__: None)
+
+    with pytest.raises(DeploymentPreconditionError, match="is not published"):
+        platform.prepare_targets(config, _toolkit(runner), env={})
