@@ -644,3 +644,18 @@ def test_a_platform_version_mismatch_stops_before_the_engine(
     assert "0.8.2" in result.output
     assert "operate-your-cluster.md#upgrade" in result.output
     assert built == []
+
+
+def test_status_json_keeps_progress_off_stdout(fake_engine: _FakeEngine, monkeypatch: pytest.MonkeyPatch) -> None:
+    report = fake_engine.status()
+
+    def _status():
+        print("Initializing the backend...")
+        return report
+
+    monkeypatch.setattr(fake_engine, "status", _status)
+
+    result = runner.invoke(app, ["infra", "status", "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == report.as_dict()
