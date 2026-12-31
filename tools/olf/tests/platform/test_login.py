@@ -390,12 +390,10 @@ def test_tls_failure_on_a_public_certificate_points_at_dns_and_issuance_not_the_
         raise requests.exceptions.SSLError("self-signed certificate")
 
     monkeypatch.setattr(requests, "request", refuse)
-    published = PROFILE.replace("type: local", "type: scaleway").replace(
+    published = PROFILE.replace("type: local", "type: scaleway, region: fr-par").replace(
         "tls: local-ca", "tls: acme, acme_email: ops@example.com"
     )
-    instance = replace(
-        sessions.resolve_instance(_profile(tmp_path, published)), issuer="https://auth.olf.example.com"
-    )
+    instance = replace(sessions.resolve_instance(_profile(tmp_path, published)), issuer="https://auth.olf.example.com")
 
     for call in (
         lambda: sessions.discover(instance),
