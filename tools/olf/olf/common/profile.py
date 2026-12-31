@@ -306,6 +306,7 @@ NODE_KEYS = {
     Provider.OVHCLOUD: ("type", "count"),
 }
 MIN_NODE_DISK_GB = 20  # Scaleway Kapsule's minimum root disk, and EKS's default
+MIN_AZURE_NODE_DISK_GB = 30  # AKS's minimum OS disk
 
 
 @dataclass(frozen=True)
@@ -1046,7 +1047,8 @@ def _nodes(
     if provider is Provider.OVHCLOUD and "disk_gb" in value:
         raise DeploymentProfileError(f"{where}.disk_gb is not accepted on provider 'ovhcloud': the flavor fixes it")
     _forbid_unexpected(value, set(NODE_KEYS[provider]), where=where)
-    for key, minimum in (("count", 1), ("min", 1), ("max", 1), ("disk_gb", MIN_NODE_DISK_GB)):
+    disk_minimum = MIN_AZURE_NODE_DISK_GB if provider is Provider.AZURE else MIN_NODE_DISK_GB
+    for key, minimum in (("count", 1), ("min", 1), ("max", 1), ("disk_gb", disk_minimum)):
         if key in value and (type(value[key]) is not int or value[key] < minimum):
             raise DeploymentProfileError(f"{where}.{key} must be an integer of at least {minimum}")
     if ("min" in value) != ("max" in value):

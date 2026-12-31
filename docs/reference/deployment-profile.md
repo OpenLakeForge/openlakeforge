@@ -413,7 +413,7 @@ key keeps the provider's default below, and an empty `nodes` is refused.
   has quota for it, or that your region and the managed Kubernetes service
   offer it.
 - `count`, `min` and `max` are integers of at least 1. `disk_gb` is an integer
-  of at least 20.
+  of at least 20, or 30 on `azure`.
 - On `aws`, set either `count` (the group's desired, minimum and maximum size)
   or `min` and `max` together (the group starts at `min`). The foundation
   installs no autoscaler, so `max` only leaves room to scale by hand.

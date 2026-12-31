@@ -95,7 +95,7 @@
           "if": {"properties": {"provider": {"properties": {"type": {"const": "azure"}}}}},
           "then": {"properties": {
             "provider": {"required": ["region"]},
-            "cluster": {"properties": {"adapter": {"const": "aks"}, "nodes": {"properties": {"min": false, "max": false}}}},
+            "cluster": {"properties": {"adapter": {"const": "aks"}, "nodes": {"properties": {"min": false, "max": false, "disk_gb": {"minimum": 30}}}}},
             "storage": {"properties": {"adapter": {"const": "seaweedfs"}}},
             "catalog": {"properties": {"adapter": {"const": "polaris"}}},
             "metadata_database": {"properties": {"adapter": {"const": "postgresql"}}}

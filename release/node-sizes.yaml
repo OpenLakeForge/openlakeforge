@@ -10,7 +10,8 @@
 # `types`: every instance name spec.cluster.nodes.type accepts, as the provider
 # writes it, with its vCPUs, memory and (ovhcloud only) fixed disk. A listed
 # type is not a promise that an account has quota for it, or that the region or
-# the managed Kubernetes service offers it.
+# the managed Kubernetes service offers it. The azure sizes start at 4 vCPUs,
+# the least AKS accepts for a system pool, which is the pool olf creates.
 sizes:
   small:
     scaleway: {node_type: DEV1-XL, node_count: 2}
@@ -102,12 +103,10 @@ types:
     c7i.4xlarge: {cpu: 16, memory_gib: 32}
     c7i.8xlarge: {cpu: 32, memory_gib: 64}
   azure:
-    Standard_D2s_v5: {cpu: 2, memory_gib: 8}
     Standard_D4s_v5: {cpu: 4, memory_gib: 16}
     Standard_D8s_v5: {cpu: 8, memory_gib: 32}
     Standard_D16s_v5: {cpu: 16, memory_gib: 64}
     Standard_D32s_v5: {cpu: 32, memory_gib: 128}
-    Standard_E2s_v5: {cpu: 2, memory_gib: 16}
     Standard_E4s_v5: {cpu: 4, memory_gib: 32}
     Standard_E8s_v5: {cpu: 8, memory_gib: 64}
     Standard_E16s_v5: {cpu: 16, memory_gib: 128}
